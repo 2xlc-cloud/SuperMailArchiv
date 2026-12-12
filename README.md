@@ -58,6 +58,10 @@ Im Reiter **Einstellungen** lässt sich festlegen:
 
 Ein erneuter Start der App öffnet das bereits laufende Fenster, statt eine zweite Instanz zu starten.
 
+### Pushover-Meldung (1.25.0)
+
+Unter „Einstellungen“ → „Automatischer Abruf“ lässt sich eine Webhook-Adresse speichern (wie in ansible-lab; verschlüsselt für das aktuelle Windows-Konto). Scheitert der automatische Abruf, erhält sie Titel (`SuperNMailArchiv Fehler: <PC>`) und Text als JSON (`title`, `body`). Gemeldet werden der erste Fehler, ein geänderter Grund und die Erholung. Manuelle Abrufe melden nichts. „-“ speichern entfernt die Adresse. Auf pushover.net gehören beim Webhook `{{title}}` als Titel und `{{body}}` als Text.
+
 ## Datenbank
 
 Ab Version 1.18.0 hat jedes Konto eine eigene Datenbankdatei (`Konto-1.sqlite3`, `Konto-2.sqlite3` …) mit seinen Mails, Ordnerauswahl, Zeitraum, Suchindex und dem gespeicherten Passwort. Alle Konto-Dateien liegen zusammen in einem **Archivordner**. Liste, Sortierung und Suche fassen alle Konten wie bisher zusammen („Alle Konten“ im Ordnerbaum).

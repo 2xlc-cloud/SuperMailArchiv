@@ -23,6 +23,7 @@ from database_tab import DatabaseTab
 from theme_dialog import ThemeDialog
 from mail_window import MailWindow
 from program_icon import png_icon, png_logo
+import pushover
 from settings import (INTERVALS, MINIMIZED_ARGUMENT, SPAM_THRESHOLDS, Settings, autostart_command, autostart_entry,
                       migrate_autostart, set_autostart)
 from tray import TrayIcon, signal_running_instance
@@ -325,6 +326,7 @@ class MailArchive(DatabaseTab):
                               "Während eines Abrufs ist das Symbol orange.")
         hint.pack(anchor="w", fill="x", pady=(6, 0))
         hint.bind("<Configure>", lambda event: hint.configure(wraplength=event.width))
+        self.build_pushover(automatic)
 
         developer = ttk.LabelFrame(page, text=" Entwicklermodus ", padding=10)
         developer.pack(fill="x", pady=(10, 0), side="bottom")
@@ -357,6 +359,57 @@ class MailArchive(DatabaseTab):
         self.theme_name.pack(side="left", padx=(0, 12))
         ttk.Button(appearance, text="Design wählen …", command=self.choose_theme).pack(side="left")
         self.update_autostart()
+
+    def build_pushover(self, parent):
+        row = ttk.Frame(parent)
+        row.pack(fill="x", pady=(8, 0))
+        self.pushover_note = ttk.Label(row)
+        self.pushover_note.pack(side="left", padx=(0, 8))
+        self.pushover_url = tk.StringVar()
+        ttk.Entry(row, textvariable=self.pushover_url, show="•").pack(side="left", fill="x", expand=True)
+        ttk.Button(row, text="Speichern", command=self.save_pushover).pack(side="left", padx=(8, 0))
+        ttk.Button(row, text="Meldung testen", command=self.test_pushover).pack(side="left", padx=(5, 0))
+        self.show_pushover_state()
+    def pushover_address(self):
+        return self.pushover_url.get().strip() or pushover.load_url(self.settings.path.parent)
+
+    def show_pushover_state(self):
+        try:
+            stored = bool(pushover.load_url(self.settings.path.parent))
+        except OSError:
+            stored = False
+        self.pushover_note.configure(text="Pushover-Webhook (gespeichert)" if stored else "Pushover-Webhook (keiner)")
+
+    def save_pushover(self):
+        url = self.pushover_url.get().strip()
+        if not url:
+            return
+        try:
+            pushover.save_url(self.settings.path.parent, "" if url == "-" else url)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Pushover-Meldung", str(error), parent=self.root)
+            return
+        self.pushover_url.set("")
+        self.show_pushover_state()
+
+    def test_pushover(self):
+        try:
+            url = self.pushover_address()
+            if not url:
+                raise ValueError("Bitte die Webhook-Adresse eintragen.")
+            pushover.validate_url(url)
+        except (OSError, ValueError) as error:
+            messagebox.showwarning("Meldung testen", str(error), parent=self.root)
+            return
+
+        def work():
+            try:
+                pushover.send(url, pushover.title("Test"), "Pushover-Test - Benachrichtigung funktioniert.")
+                self.events.put(("pushover_test", "Testmeldung gesendet."))
+            except Exception as error:  # The address appears in none of these texts.
+                self.events.put(("pushover_test", str(error)))
+
+        threading.Thread(target=work, daemon=True).start()
 
     def change_interval(self):
         minutes = list(INTERVALS)[self.interval_choice.current()]
@@ -1749,6 +1802,7 @@ class MailArchive(DatabaseTab):
 
         def work():
             saved, missing, failed, errors = 0, 0, 0, []
+            problems = []  # Short texts for the Pushover message.
             for key, account, password in jobs:
                 if self.cancelled.is_set():
                     break
@@ -1758,9 +1812,18 @@ class MailArchive(DatabaseTab):
                                   lambda folder, done, total: self.events.put(("progress", (folder, done, total))),
                                   self.cancelled)
                     saved, missing, failed = saved + result[0], missing + result[1], failed + len(result[2])
+                    if result[2]:
+                        problems.append(f"{account.user}: {len(result[2])} Ordner nicht lesbar "
+                                        f"({', '.join(map(str, result[2][:3]))})")
                 except Exception as error:
                     errors.append((account.user, str(error) or type(error).__name__))
+                    problems.append(f"{account.user}: {pushover.describe(error, account.host)}")
             self.events.put(("done", (saved, missing, failed, errors)))
+            # Only unattended runs are reported; a stopped run says nothing about the state.
+            if automatic and not self.cancelled.is_set():
+                note = pushover.report(self.settings.path.parent, problems)
+                if note:
+                    self.events.put(("pushover_note", note))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1779,6 +1842,12 @@ class MailArchive(DatabaseTab):
                     return
                 continue
             if self.handle_database_event(event, value):
+                continue
+            if event == "pushover_test":
+                messagebox.showinfo("Meldung testen", value, parent=self.root)
+                continue
+            if event == "pushover_note":
+                self.status.set(f"{self.status.get()} · {value}")
                 continue
             if event == "spam_ratings":
                 for mail_id, (score, flag, dmarc_fail, _) in value.items():
