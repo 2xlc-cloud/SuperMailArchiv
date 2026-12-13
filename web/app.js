@@ -15,7 +15,9 @@ const paths = {
   refresh:"M20 5v6h-6m6 0a8 8 0 1 0-1 6", filter:"M2 5h20M6 12h12m-8 7h4",
   full:"M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5",
   settings:"M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6h4V3Zm6 12v6h4v-6Z",
-  power:"M12 2v10M7 5a9 9 0 1 0 10 0", edit:"M3 21l5-1L21 7l-4-4L4 16ZM14 6l4 4"
+  power:"M12 2v10M7 5a9 9 0 1 0 10 0", edit:"M3 21l5-1L21 7l-4-4L4 16ZM14 6l4 4",
+  clip:"M21 11l-9 9a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8",
+  minimize:"M5 19h14", close:"M5 5l14 14M19 5 5 19"
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -202,6 +204,7 @@ async function loadList(start=0) {
     $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
     const role = box.folders?.find(f=>f[0]===folder)?.[2];
     for (const m of data.rows) {
+      rememberContacts(m.sender,m.recipient);
       const row = button("",event => {
         if (event.detail < 2) openMail(m,row);
       },"row");
@@ -455,9 +458,122 @@ function renderMessage(doc,source,images,allowRemote,onBlocked) {
   copy(doc.body,source.body);
 }
 const editor = $("#editor"), form = $("#message");
+const attachmentLimit = 20*1024*1024;
+const contacts = new Map();
+let attachments = [], dirty = false;
+// Splits an address list at commas and semicolons outside quoted names.
+const splitAddresses = text => String(text || "").split(/[,;](?=(?:[^"]*"[^"]*")*[^"]*$)/).map(a=>a.trim()).filter(Boolean);
+const addressOf = text => (text.match(/<([^<>]*)>\s*$/)?.[1] ?? text).trim();
+const validAddress = text => /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(addressOf(text));
+function rememberContacts(...lists) {
+  for (const entry of lists.flatMap(splitAddresses)) {
+    if (validAddress(entry) && contacts.size < 500) contacts.set(addressOf(entry).toLowerCase(),entry);
+  }
+}
+function fillContacts() {
+  $("#contacts").replaceChildren(...[...contacts.values()].sort((a,b)=>a.localeCompare(b,"de")).map(value=>new Option(value,value)));
+}
+function changed() { dirty = true; }
+function recipientField(input) {
+  let list = [];
+  const box = input.parentElement;
+  function render() {
+    box.querySelectorAll(".chip").forEach(n=>n.remove());
+    list.forEach((entry,i) => {
+      const chip = element("span","","chip" + (validAddress(entry) ? "":" invalid"));
+      const name = button(entry.replace(/\s*<[^<>]*>\s*$/,"").replace(/^"|"$/g,"") || addressOf(entry),() => {
+        commit(); list.splice(i,1); input.value = entry; render(); input.focus();
+      });
+      name.title = entry + " – zum Bearbeiten anklicken";
+      const remove = button("✕",() => { list.splice(i,1); changed(); render(); input.focus(); });
+      name.type = remove.type = "button";
+      remove.setAttribute("aria-label",addressOf(entry)+" entfernen");
+      chip.append(name,remove);
+      input.before(chip);
+    });
+  }
+  function commit() {
+    const entries = splitAddresses(input.value);
+    if (!entries.length) return;
+    list.push(...entries); input.value = ""; render();
+  }
+  input.onkeydown = e => {
+    if (e.ctrlKey || e.metaKey) return;
+    if (e.key === "Enter") { e.preventDefault(); commit(); }
+    else if (e.key === "Tab") commit();
+    else if (e.key === "Backspace" && !input.value && list.length) {
+      e.preventDefault(); input.value = list.pop(); render();
+    }
+  };
+  input.oninput = e => {
+    changed();
+    // A separator or a picked suggestion completes the address.
+    const picked = e.inputType === "insertReplacementText" || !e.inputType;
+    if (/[,;]\s*$/.test(input.value) && (input.value.split('"').length % 2) || picked && [...contacts.values()].includes(input.value)) commit();
+  };
+  input.onblur = commit;
+  box.onclick = e => { if (e.target === box) input.focus(); };
+  return {
+    set(value) { list = splitAddresses(value); input.value = ""; render(); },
+    get() { commit(); return list.join(", "); },
+    invalid() { commit(); return list.filter(a=>!validAddress(a)); }
+  };
+}
+const recipients = Object.fromEntries(["to","cc","bcc"].map(n=>[n,recipientField($("#"+n))]));
+function showRecipientRow(name,show) {
+  $("#"+name+"Row").hidden = !show;
+  $("#show"+(name==="cc" ? "Cc":"Bcc")).hidden = show;
+}
+for (const name of ["cc","bcc"]) $("#show"+(name==="cc" ? "Cc":"Bcc")).onclick = () => {
+  showRecipientRow(name,true); $("#"+name).focus();
+};
+function renderAttachments() {
+  const total = attachments.reduce((s,f)=>s+f.size,0);
+  $("#attachments").hidden = !attachments.length;
+  $("#attachList").replaceChildren(...attachments.map((file,i) => {
+    const chip = element("span","","chip");
+    const remove = button("✕",() => { attachments.splice(i,1); changed(); renderAttachments(); });
+    remove.type = "button";
+    remove.setAttribute("aria-label",file.name+" entfernen");
+    chip.append(element("span",file.name,"cut"),element("small",size(file.size)),remove);
+    return chip;
+  }));
+  $("#attachSize progress").value = total;
+  $("#attachSize small").textContent = size(total)+" von 20 MiB";
+  $("#attachments").classList.toggle("tooLarge",total > attachmentLimit);
+}
+function attach(files) {
+  if (busy || !files.length) return;
+  attachments.push(...files); changed(); renderAttachments();
+}
+function updateEditor() {
+  $("#editorTitle").textContent = $("#subject").value.trim() || "Neue Nachricht";
+  const words = $("#body").value.trim().split(/\s+/).filter(Boolean).length;
+  $("#words").textContent = words ? words+(words === 1 ? " Wort":" Wörter") : "";
+}
+function openEditor(minimized=false) {
+  editor.close();
+  editor.classList.toggle("minimized",minimized);
+  if (minimized) editor.show(); else editor.showModal();
+}
+function closeEditor() {
+  editor.close(); form.reset(); attachments = []; dirty = false;
+}
+function discard() {
+  if (busy) return;
+  if (!dirty || confirm("Nachricht verwerfen?")) closeEditor();
+}
 function compose(mail,mode,args) {
+  if (editor.open) {
+    openEditor();
+    if (busy || (!mail && mode === undefined) || dirty && !confirm("Die angefangene Nachricht verwerfen?")) return;
+    closeEditor();
+  }
   form.reset();
+  attachments = []; renderAttachments();
   $("#error").textContent = reference = "";
+  for (const field of Object.values(recipients)) field.set("");
+  showRecipientRow("cc",false); showRecipientRow("bcc",false);
   const from = $("#from");
   from.replaceChildren();
   for (const a of profiles) if (a.sender) from.add(new Option(a.sender,a.key));
@@ -466,27 +582,34 @@ function compose(mail,mode,args) {
   const sender = () => profiles.find(a=>a.key===from.value).sender;
   from.onchange = ()=>$("#copy").checked = !/@(gmail|googlemail)\.com$/i.test(sender());
   from.onchange();
-  editor.showModal();
-  if (!mail) return;
-  const forward = mode === "forward", draft = mode === "draft";
-  $("#subject").value = (draft ? "" : forward ? "Fwd: " : /^Re:/i.test(mail.subject) ? "" : "Re: ")+mail.subject;
-  if (draft) {
-    $("#to").value = mail.recipient;
-    $("#cc").value = mail.cc;
-    $("#bcc").value = mail.bcc;
-    $("#body").value = mail.body;
-  } else {
-    if (!forward) {
-      reference = mail.reference;
-      $("#to").value = mail.reply || mail.sender;
-      if (mode === "all") {
-        const others = [mail.recipient,mail.cc].join(",").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
-        $("#cc").value = others.filter(a=>a.trim() && !a.toLowerCase().includes(sender().toLowerCase())).join(", ");
+  if (mail) {
+    rememberContacts(mail.sender,mail.recipient,mail.cc);
+    const forward = mode === "forward", draft = mode === "draft";
+    $("#subject").value = (draft ? "" : forward ? "Fwd: " : /^Re:/i.test(mail.subject) ? "" : "Re: ")+mail.subject;
+    if (draft) {
+      for (const [name,value] of [["to",mail.recipient],["cc",mail.cc],["bcc",mail.bcc]]) recipients[name].set(value);
+      $("#body").value = mail.body;
+    } else {
+      if (!forward) {
+        reference = mail.reference;
+        recipients.to.set(mail.reply || mail.sender);
+        if (mode === "all") {
+          const others = splitAddresses([mail.recipient,mail.cc].join(","));
+          recipients.cc.set(others.filter(a=>!a.toLowerCase().includes(sender().toLowerCase())).join(", "));
+        }
       }
+      $("#body").value = "\n\nAm "+date(mail.sent,true)+" schrieb "+mail.sender+":\n> "+mail.body.replace(/\n/g,"\n> ");
     }
-    $("#body").value = "\n\nAm "+date(mail.sent,true)+" schrieb "+mail.sender+":\n> "+mail.body.replace(/\n/g,"\n> ");
+    for (const name of ["cc","bcc"]) if (recipients[name].get()) showRecipientRow(name,true);
   }
-  if ((forward || draft) && mail.files.length) copyAttachments(mail,args);
+  fillContacts();
+  dirty = false;
+  updateEditor();
+  openEditor();
+  const target = !mail || mode === "forward" ? $("#to") : $("#body");
+  target.focus();
+  if (target.id === "body") { target.setSelectionRange(0,0); target.scrollTop = 0; }
+  if (mail && ["forward","draft"].includes(mode) && mail.files.length) copyAttachments(mail,args);
 }
 function lock(value) {
   busy = value;
@@ -494,13 +617,15 @@ function lock(value) {
 }
 async function copyAttachments(mail,args) {
   lock(true);
+  $("#error").textContent = "Anhänge werden übernommen …";
   try {
-    const items = new DataTransfer();
+    const items = [];
     for (const [index,name] of mail.files.entries()) {
       const blob = await request("/file",{...args,index},true);
-      items.items.add(new File([blob],name));
+      items.push(new File([blob],name));
     }
-    $("#files").files = items.files;
+    attachments = items; renderAttachments();
+    $("#error").textContent = "";
   } catch (e) { $("#error").textContent = "Anhänge fehlen. "+e.message; }
   finally { lock(false); }
 }
@@ -512,28 +637,81 @@ function encode(file) {
     r.readAsDataURL(file);
   });
 }
+let toastTimer = 0;
+function toast(message) {
+  $("#toast span").textContent = message;
+  $("#toast").hidden = false;
+  clearTimeout(toastTimer);
+  // Warnings about rejected recipients or a missing copy stay until closed.
+  if (!/Abgewiesen|nicht/.test(message)) toastTimer = setTimeout(()=>$("#toast").hidden = true,6000);
+}
+$("#toast button").onclick = ()=>$("#toast").hidden = true;
 async function submit(action) {
   if (busy) return;
+  if (editor.classList.contains("minimized")) openEditor();
   const data = {account:$("#from").value,action,reference,copy:$("#copy").checked};
-  for (const n of ["to","cc","bcc","subject","body"]) data[n] = $("#"+n).value;
-  const files = Array.from($("#files").files);
-  if (files.reduce((s,f)=>s+f.size,0)>20*1024*1024) {
+  for (const n of ["to","cc","bcc"]) data[n] = recipients[n].get();
+  for (const n of ["subject","body"]) data[n] = $("#"+n).value;
+  if (attachments.reduce((s,f)=>s+f.size,0) > attachmentLimit) {
     $("#error").textContent = "Maximal 20 MiB Anhänge."; return;
   }
-  if (action==="send" && !confirm("Jetzt senden an "+[data.to,data.cc,data.bcc].filter(Boolean).join(", ")+"?")) return;
+  if (action==="send") {
+    const invalid = Object.values(recipients).flatMap(field=>field.invalid());
+    const to = [data.to,data.cc,data.bcc].filter(Boolean).join(", ");
+    if (invalid.length || !to) {
+      $("#error").textContent = invalid.length ? "Bitte Adresse prüfen: "+invalid.join(", ") : "Mindestens eine Empfängeradresse eingeben.";
+      $("#to").focus(); return;
+    }
+    if (!confirm((data.subject.trim() ? "":"Ohne Betreff. ")+"Jetzt senden an "+to+"?")) return;
+  }
   lock(true);
   $("#error").textContent = action==="send" ? "Wird gesendet …":"Speichern …";
   try {
-    data.files = await Promise.all(files.map(encode));
+    data.files = await Promise.all(attachments.map(encode));
     const result = await request("/action",data);
-    editor.close(); form.reset();
-    alert(result.message);
+    rememberContacts(data.to,data.cc,data.bcc);
+    closeEditor();
+    toast(result.message);
     if (live) refresh();
   } catch (e) { $("#error").textContent = e.message; }
   finally { lock(false); }
 }
-editor.oncancel = e=>{ if (busy || !confirm("Nachricht verwerfen?")) e.preventDefault(); };
-$("#discard").onclick = ()=>{ if (confirm("Nachricht verwerfen?")) { editor.close(); form.reset(); } };
+editor.oncancel = e=>{ e.preventDefault(); discard(); };
+editor.onkeydown = e=>{
+  // Handled here: a repeated Escape would otherwise close the dialog despite oncancel.
+  if (e.key === "Escape") { e.preventDefault(); discard(); return; }
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("send"); }
+  else if (e.key.toLowerCase() === "s") { e.preventDefault(); if (!e.repeat) submit("draft"); }
+};
+$("#discard").onclick = discard;
+$("#minimize").onclick = ()=>openEditor(!editor.classList.contains("minimized"));
+$("#editorTitle").onclick = ()=>{ if (editor.classList.contains("minimized")) openEditor(); };
+$("#enlarge").onclick = ()=>{
+  const large = !editor.classList.contains("large");
+  if (editor.classList.contains("minimized")) openEditor();
+  editor.classList.toggle("large",large);
+};
+$("#attachButton").onclick = ()=>$("#files").click();
+$("#files").onchange = ()=>{ attach([...$("#files").files]); $("#files").value = ""; };
+const hasFiles = e => e.dataTransfer?.types.includes("Files");
+editor.ondragover = editor.ondragenter = e=>{
+  if (!hasFiles(e)) return;
+  e.preventDefault(); $("#drop").hidden = busy;
+};
+editor.ondragleave = e=>{ if (!editor.contains(e.relatedTarget)) $("#drop").hidden = true; };
+editor.ondrop = e=>{
+  if (!hasFiles(e)) return;
+  e.preventDefault(); $("#drop").hidden = true; attach([...e.dataTransfer.files]);
+};
+editor.onpaste = e=>{
+  // Office copies carry a bitmap besides the text; keep pasting that as text.
+  if (!e.clipboardData.files.length || e.clipboardData.types.includes("text/plain")) return;
+  e.preventDefault(); attach([...e.clipboardData.files]);
+};
+for (const id of ["subject","body"]) $("#"+id).oninput = ()=>{ changed(); updateEditor(); };
+$("#subject").onkeydown = e=>{ if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $("#body").focus(); } };
+window.addEventListener("beforeunload",e=>{ if (editor.open && dirty) e.preventDefault(); });
 $("#compose").onclick = ()=>compose();
 form.onsubmit = e=>{ e.preventDefault(); submit("send"); };
 $("#draft").onclick = ()=>submit("draft");

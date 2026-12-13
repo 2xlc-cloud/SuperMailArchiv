@@ -62,22 +62,38 @@
     </dialog>
   </article>
 </main>
-<dialog id="editor">
-  <form id="message">
-    <div class="line"><h2>Neue Nachricht</h2><button id="discard" type="button" title="Schließen">✕</button></div>
-    <label>Von <select id="from"></select></label>
-    <input id="to" placeholder="An" aria-label="An">
-    <input id="cc" placeholder="Cc" aria-label="Cc">
-    <input id="bcc" placeholder="Bcc" aria-label="Bcc">
-    <input id="subject" placeholder="Betreff" aria-label="Betreff">
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form id="message" novalidate>
+    <div id="editorBar">
+      <button type="button" id="editorTitle" title="Fenster wiederherstellen">Neue Nachricht</button>
+      <button type="button" id="minimize" data-icon="minimize" title="Minimieren"></button>
+      <button type="button" id="enlarge" data-icon="full" title="Vergrößern"></button>
+      <button type="button" id="discard" data-icon="close" title="Schließen"></button>
+    </div>
+    <div id="fields">
+      <label class="field"><span>Von</span><select id="from"></select></label>
+      <div class="field"><span>An</span><div class="chips"><input id="to" type="text" inputmode="email" list="contacts" autocomplete="off" aria-label="An" placeholder="Name oder Adresse"></div>
+        <button type="button" id="showCc">Cc</button><button type="button" id="showBcc">Bcc</button></div>
+      <div class="field" id="ccRow" hidden><span>Cc</span><div class="chips"><input id="cc" type="text" inputmode="email" list="contacts" autocomplete="off" aria-label="Cc"></div></div>
+      <div class="field" id="bccRow" hidden><span>Bcc</span><div class="chips"><input id="bcc" type="text" inputmode="email" list="contacts" autocomplete="off" aria-label="Bcc"></div></div>
+      <datalist id="contacts"></datalist>
+      <input id="subject" placeholder="Betreff" aria-label="Betreff" autocomplete="off">
+    </div>
     <textarea id="body" placeholder="Nachricht schreiben …" aria-label="Nachricht"></textarea>
-    <input type="file" id="files" multiple aria-label="Anhänge">
-    <label><input id="copy" type="checkbox" checked> Kopie in Gesendet speichern</label>
-    <div class="line"><button type="button" id="draft">Entwurf speichern</button>
-      <button class="primary" id="send">Senden</button></div>
+    <div id="attachments" hidden><div id="attachList"></div><div id="attachSize"><progress max="20971520" value="0"></progress><small></small></div></div>
+    <input type="file" id="files" multiple hidden>
     <p id="error" role="alert"></p>
+    <div id="editorFoot">
+      <button class="primary" id="send" data-icon="sent" title="Senden (Strg+Enter)"> Senden</button>
+      <button type="button" id="attachButton" data-icon="clip" title="Dateien anhängen (auch hineinziehen oder einfügen)"></button>
+      <button type="button" id="draft" data-icon="drafts" title="Entwurf speichern (Strg+S)"></button>
+      <label><input id="copy" type="checkbox" checked> Kopie in Gesendet</label>
+      <small id="words"></small>
+    </div>
+    <div id="drop" hidden>Dateien hier ablegen</div>
   </form>
 </dialog>
+<div id="toast" role="status" hidden><span></span><button type="button" title="Meldung schließen">✕</button></div>
 <dialog id="prefs" aria-labelledby="prefsTitle">
   <div class="line"><h2 id="prefsTitle">Ansicht</h2><button class="primary">Fertig</button></div>
   <div class="settingsGrid">
