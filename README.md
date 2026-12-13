@@ -19,21 +19,21 @@ Aus dem Quellcode starten:
 
 1. Eine laufende ältere Instanz über das Symbol im Infobereich **beenden**. Die neue App starten und oben **Webzugriff …** öffnen.
 2. Für einen Test am selben PC `127.0.0.1` lassen. Für andere Geräte die private IPv4-Adresse des PCs im gewünschten LAN wählen. Der Port ist frei einstellbar (Standard 8787).
-3. **Starten** wählen. Im Browser die angezeigte Adresse öffnen und den Zugangscode eingeben. Falls Windows nach einer Firewallfreigabe fragt, den Zugriff auf das gewünschte private Netz beschränken. Keine Portweiterleitung einrichten.
-4. Unter **Web aktiv …** beendet **Stoppen** die Freigabe. Sie bleibt beim Minimieren in den Infobereich aktiv und endet beim Beenden des Programms. Jeder Start erzeugt einen neuen Code. Der Browser behält ihn nur bis zum Abmelden oder Neuladen der Seite.
+3. Bei jedem gewünschten Postfach einen Haken setzen. Neue Konten sind standardmäßig nicht freigegeben. Ohne gespeichertes IMAP-Kennwort steht nur das jeweilige Archiv zur Verfügung.
+4. **Starten** wählen und die angezeigte Adresse im Browser öffnen. Die Seite öffnet sich ohne Anmeldung. Für Windows die Firewallfreigabe auf das gewünschte private Netz beschränken und keine Portweiterleitung einrichten.
+5. Die Häkchen gelten für Live-Postfach und Archiv. Änderungen wirken für neue Anfragen sofort. Im Browser über ↻ aktualisieren. Bereits geladene Nachrichten und Downloads bleiben auf dem jeweiligen Gerät.
+6. Unter **Web aktiv …** beendet **Stoppen** den Dienst. Beim Entfernen des letzten Hakens stoppt er automatisch. War der Dienst beim Beenden der App aktiv, startet er beim nächsten Programmstart mit derselben Adresse und demselben Port.
 
-**Nur für vertrauenswürdige Netze.** HTTP überträgt Code und Nachrichten unverschlüsselt. Wer den Code hat und den Dienst erreicht, kann alle archivierten Konten lesen und Dateien herunterladen. Die Adressauswahl legt die Netzwerkschnittstelle fest. Auch andere geroutete private Netze können diese Adresse gegebenenfalls erreichen.
+**Nur für vertrauenswürdige Netze.** Jeder, der die Adresse erreicht, kann ohne Zugangscode die freigegebenen Archive lesen, Anhänge herunterladen und bei hinterlegtem Kennwort das jeweilige Live-Postfach ändern und zum Versand nutzen. HTTP überträgt Daten unverschlüsselt. Auch andere geroutete private Netze können die Adresse gegebenenfalls erreichen. Für Zugriff nur am eigenen PC die Adresse `127.0.0.1` verwenden.
 
 In der Kontenauswahl links zwischen Archiv und Live-Postfach wechseln. Auf kleinen Bildschirmen öffnet ☰ die Ordnerliste. Die Lupe startet die Suche, ↻ lädt den aktuellen Stand. Die Vorschau zeigt Text und auf Wunsch vereinfachtes HTML ohne Bilder und Skripte. Anhänge und Originalmails (.eml) lassen sich herunterladen. Im schreibgeschützten Archiv stehen Filter für Zeitraum, Anhänge und Spamverdacht bereit.
 
-### Optionales Live-Postfach ab 1.27.0
+### Live-Postfächer und Versand ab 1.28.0
 
-Vor **Starten** die Option **Live-Postfach mit IMAP und SMTP freigeben** aktivieren. Ein eingerichtetes Konto auswählen, die Absenderadresse prüfen und den SMTP-Server des Anbieters eintragen. Port 465 verwendet direkt TLS, Port 587 erfordert STARTTLS. Das IMAP-Passwort kann leer bleiben, wenn es bereits hinterlegt ist. Ein leeres SMTP-Passwort übernimmt das IMAP-Passwort. Serveradresse vor dem Start sorgfältig prüfen. Die zusätzlichen Angaben gelten für die Sitzung. Der Browser erhält keine Serverpasswörter.
-
-**Jeder mit dem Zugangscode kann bei aktiver Live-Freigabe auch Nachrichten versenden und das ausgewählte Postfach verändern.** Für rein lokale Nutzung 127.0.0.1 wählen. Die Verschlüsselung zu den Mailservern schützt die HTTP-Verbindung zum Browser nicht.
+Der Webclient nutzt die in der Desktop-App gespeicherten IMAP-Zugangsdaten. Für den Versand verwendet er zunächst denselben Server, Benutzernamen und dasselbe Kennwort sowie Port 587 mit STARTTLS. Bei abweichenden Angaben unter **SMTP …** beim jeweiligen Konto Server, Absenderadresse, Benutzername und bei Bedarf ein eigenes Kennwort anpassen. Port 465 verwendet direkt TLS. Ein leeres SMTP-Passwort übernimmt das IMAP-Passwort. Serveradresse vor dem Versand prüfen. Die Freigaben und abweichenden SMTP-Daten bleiben mit Windows-DPAPI in `webzugriff.dat` im Einstellungsordner geschützt. Der Browser erhält keine Serverkennwörter.
 
 - Die Ordner zeigen ungelesene Nachrichten. Öffnen markiert eine Live-Mail als gelesen. Über die Filter lassen sich ungelesene und markierte Mails finden. Speicherbelegung, erweiterte Sortierung und Verschieben einschließlich Papierkorb hängen von den IMAP-Funktionen QUOTA, SORT und MOVE ab.
-- **Schreiben**, Antworten und Weiterleiten verwenden das freigegebene Konto, auch bei einer Vorlage aus dem Archiv. Empfänger mit Kommas trennen. Anhänge dürfen zusammen bis zu 20 MiB groß sein. Der Anbieter kann kleinere Grenzen setzen. Wenn der Anbieter selbst eine Kopie ablegt, **Kopie in Gesendet speichern** abwählen.
+- **Schreiben**, Antworten und Weiterleiten verwenden das unter **Von** gewählte Konto. Vor dem Senden den Absender prüfen. Empfänger mit Kommas trennen. Anhänge dürfen zusammen bis zu 20 MiB groß sein. Der Anbieter kann kleinere Grenzen setzen. Wenn der Anbieter selbst eine Kopie ablegt, **Kopie in Gesendet speichern** abwählen.
 - **Entwurf speichern** erzeugt eine neue Kopie im IMAP-Entwurfsordner. Vorhandene Entwürfe bleiben erhalten. Nicht gespeicherte Eingaben gehen beim Neuladen verloren. Die Desktop-App archiviert weiterhin nach den dort eingestellten Regeln.
 
 ## Archiv

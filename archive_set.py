@@ -83,12 +83,16 @@ class ArchiveSet:
 
     # --- Accounts --------------------------------------------------------------------------------------------
 
-    def _records(self):
-        """(file, account id, account, enabled) of all files."""
+    def account_records(self):
+        """Read identity, current password and enabled state together for webmail."""
         for path in self.files():
-            with closing(store.connect(path)) as db:
-                for account_id, account, _, enabled in store._accounts(db):
-                    yield path, account_id, account, enabled
+            with closing(store.connect(path, readonly=True)) as db:
+                for account_id, account, password, enabled in store._accounts(db):
+                    yield path, account_id, account, password, enabled
+
+    def _records(self):
+        for path, number, account, _, enabled in self.account_records():
+            yield path, number, account, enabled
 
     def saved_accounts(self):
         accounts = [(self.account_key(path, account_id), account)
@@ -186,26 +190,44 @@ class ArchiveSet:
 
     def find_mails(self, query, offset=0, limit=100, account_key=None, folder=None, sort="date", descending=True,
                    sender=None, only_suspicious=False, threshold=5, *, attachments_only=False, since=None,
-                   until=None, counts=None):
+                   until=None, counts=None, allowed_keys=None):
         """Like archive.find_mails over all files (or one account); each row gets its mail key as "key"."""
         options = dict(sort=sort, descending=descending, sender=sender, only_suspicious=only_suspicious,
                        threshold=threshold, attachments_only=attachments_only, since=since, until=until, counts=counts)
         if account_key is not None:
+            if allowed_keys is not None and account_key not in allowed_keys:
+                return []
             path, account_id = self.account_place(account_key)
             return [dict(row, key=self.mail_key(path, row["id"]))
                     for row in store.find_mails(path, query, offset, limit, account_id, folder, **options)]
-        files = self.files()
-        if len(files) == 1:
-            return [dict(row, key=self.mail_key(files[0], row["id"]))
-                    for row in store.find_mails(files[0], query, offset, limit, **options)]
+        sources = ([(path, None) for path in self.files()] if allowed_keys is None
+                   else [self.account_place(key) for key in allowed_keys])
+        if len(sources) == 1:
+            path, account_id = sources[0]
+            return [dict(row, key=self.mail_key(path, row["id"]))
+                    for row in store.find_mails(path, query, offset, limit, account_id, **options)]
         # Every file delivers its first offset+limit mails in the same order; merging them gives the page. Only
         # the rows of the page itself are converted (deep pages merge tens of thousands of rows).
         lists = [[(row[10], row[3], number, row[0], row)
-                  for row in store.find_mails(path, query, 0, offset + limit, **options)]
-                 for number, path in enumerate(files)]
+                  for row in store.find_mails(path, query, 0, offset + limit, account_id, **options)]
+                 for number, (path, account_id) in enumerate(sources)]
         merged = heapq.merge(*lists, key=lambda item: item[:4], reverse=descending)
-        return [dict(item[4], key=self.mail_key(files[item[2]], item[3]))
+        return [dict(item[4], key=self.mail_key(sources[item[2]][0], item[3]))
                 for item in islice(merged, offset, offset + limit)]
+
+    def shared_mail(self, mail_key, allowed_keys):
+        """Check ownership and read the complete archived message in one SQLite statement."""
+        path, mail_id = self.mail_place(mail_key)
+        if not any(self.account_place(k)[0] == path for k in allowed_keys):
+            return None
+        with closing(store.connect(path, readonly=True)) as db:
+            row = db.execute("""SELECT account_id, sender, recipient, subject, sent, body, mail_id,
+                                folder, length(raw) AS size, raw FROM mails WHERE id=?""", (mail_id,)).fetchone()
+            if row:
+                key = self.account_key(path, row["account_id"])
+                if key in allowed_keys:
+                    return dict(row, user=allowed_keys[key].user, account=key)
+        return None
 
     def get_mail(self, mail_key, raw=False):
         return store.get_mail(*self.mail_place(mail_key), raw=raw)

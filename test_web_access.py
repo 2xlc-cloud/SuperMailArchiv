@@ -1,6 +1,7 @@
 import json
 import tempfile
 import threading
+import tkinter as tk
 import unittest
 from unittest.mock import patch
 from contextlib import closing
@@ -9,7 +10,7 @@ from http.client import HTTPConnection
 
 import archive
 from archive_set import ArchiveSet
-from web_access import Viewer, local
+from web_access import Viewer, local, identity, WebAccess
 
 
 class ViewerTests(unittest.TestCase):
@@ -31,16 +32,15 @@ class ViewerTests(unittest.TestCase):
                         VALUES (?,?,?,1,?,'Tom',?,?,?,?,?,1)""",
                         (str(i), account, "Archiv" if i else "INBOX", i, user, f"Rechnung {i}",
                          1700000000 + i, "Testtext", self.raw))
-        self.server = Viewer(data, "127.0.0.1", 0)
+        self.keys = {a.user: identity(data, k, a) for k, a in data.saved_accounts().items()}
+        self.server = Viewer(data, "127.0.0.1", 0, {k: {} for k in self.keys.values()})
         threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def get(self, path, status=200, auth=True, host=None):
+    def get(self, path, status=200, host=None):
         with closing(HTTPConnection(*self.server.server_address, timeout=5)) as client:
             headers = {"Host": host or self.server.authority}
-            if auth:
-                headers["Authorization"] = "Bearer " + self.server.code
             client.request("GET", path, headers=headers)
             response = client.getresponse()
             self.assertEqual(response.status, status, path)
@@ -49,22 +49,59 @@ class ViewerTests(unittest.TestCase):
 
     def test_web_files_survive_runtime_cleanup(self):
         with patch("web_access.__file__", r"C:\missing-runtime\web_access.py"):
-            self.assertIn(b'id="login"', self.get("/", auth=False))
-            self.assertIn(b"openMail", self.get("/app.js", auth=False))
-            self.assertIn(b"#login", self.get("/style.css", auth=False))
+            self.assertIn(b'id="accounts"', self.get("/"))
+            self.assertIn(b"openMail", self.get("/app.js"))
+            self.assertIn(b"#reader", self.get("/style.css"))
 
     def test_access(self):
         self.assertFalse(local("8.8.8.8"))
         self.assertTrue(local("192.168.1.7"))
         for path in ("/", "/app.js", "/style.css", "/logo.png"):
-            self.assertTrue(self.get(path, auth=False))
-        for path in ("/tree", "/list", "/file", "/eml", "/mail"):
-            self.get(path, 401, auth=False)
+            self.assertTrue(self.get(path))
+        self.assertNotIn(b"Zugangscode", self.get("/"))
+        self.assertTrue(self.get("/tree"))
         self.get("/tree", 403, host="example.org")
         self.get("/mail?key=../Konto-1:1", 400)
         self.get("/list?account=../Konto-1%231", 400)
         self.get("/list?offset=-1", 400)
         self.get("/mail?key=Konto-1:55", 404)
+
+    def test_revocation(self):
+        self.server.shares = {self.keys["Anna"]: {}}
+        self.assertEqual(self.get("/list")["total"], 22)
+        self.assertEqual(self.get("/list?q=Ben")["total"], 0)
+        self.assertEqual([a["name"] for a in self.get("/tree")], ["Anna"])
+        self.assertEqual(len(self.get("/profile")), 1)
+        self.get("/list?account=Konto-2%231", 403)
+        for endpoint in ("mail", "file", "eml"):
+            self.get("/" + endpoint + "?key=Konto-2:1&index=0", 404)
+        self.server.shares = {}
+        self.get("/list", 403)
+        self.get("/tree", 403)
+        self.assertEqual(self.get("/profile"), [])
+
+    def test_persistent_selection(self):
+        root = tk.Tcl()
+        data = self.server.archive
+        config = WebAccess(root, data, data.folder)
+        self.assertFalse(config.running)
+        self.assertFalse(config.shares)
+        config.shares = {self.keys["Ben"]: {"password": "smtp-only-override"}}
+        config.running = True
+        config.save()
+        self.assertNotIn(b"smtp-only-override", config.path.read_bytes())
+        restored = WebAccess(root, data, data.folder)
+        self.assertEqual(restored.shares, config.shares)
+        self.assertTrue(restored.running)
+        restored.prune({})
+        self.assertFalse(WebAccess(root, data, data.folder).running)
+
+    def test_removed_account_in_same_file(self):
+        data = self.server.archive
+        data.save_account(archive.Account("example.org", 993, "Neu"), "Konto-1#1")
+        self.get("/mail?key=Konto-1:1", 404)
+        self.assertEqual(self.get("/list")["total"], 22)
+        self.assertEqual([a["name"] for a in self.get("/profile")], ["Ben"])
 
     def test_archive(self):
         self.assertEqual(len(self.get("/tree")), 2)

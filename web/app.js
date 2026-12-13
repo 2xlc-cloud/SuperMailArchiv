@@ -1,8 +1,8 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const main = $("main"), rows = $("#rows"), reader = $("#reader");
-let token = "", accounts = [], account = "", folder = "", query = "", offset = 0;
-let live = false, profile = {}, box = {}, reference = "", busy = false;
+let profiles = [], accounts = [], account = "", folder = "", query = "", offset = 0;
+let live = false, box = {}, reference = "", busy = false;
 let treeId = 0, listId = 0, mailId = 0;
 const mobile = matchMedia("(max-width:740px)");
 const paths = {
@@ -49,29 +49,14 @@ function button(label,action,cls) {
   n.onclick = action;
   return n;
 }
-function logout(message="Abgemeldet") {
-  ++treeId; ++listId; ++mailId;
-  token = account = folder = reference = query = $("#query").value = "";
-  accounts = []; profile = {}; box = {}; live = false;
-  main.hidden = true;
-  main.className = "";
-  $("#editor").close(); $("#message").reset();
-  for (const n of [rows,reader,$("nav"),$("#accounts"),$("#scope"),$("#name"),$("#address"),$("#from")]) n.replaceChildren();
-  $("#login").hidden = false;
-  $("#notice").textContent = message;
-  $("#code").focus();
-}
 async function request(path,params={},binary=false) {
   const post = path === "/action";
-  const headers = {Authorization:"Bearer " + token};
+  const headers = {};
   if (post) headers["Content-Type"] = "application/json";
   const response = await fetch(post ? path : path + "?" + new URLSearchParams(params), {
     headers, method:post ? "POST":"GET", body:post ? JSON.stringify(params):undefined
   }).catch(() => { throw Error("Verbindung unterbrochen. Vor erneutem Versand Postfach prüfen."); });
-  if (response.status === 401) {
-    logout("Zugangscode ungültig oder abgelaufen.");
-    throw Error("Bitte erneut anmelden.");
-  }
+  if (response.status === 403) throw Error("Postfach nicht mehr freigegeben. Bitte aktualisieren.");
   if (!response.ok) throw Error(response.status === 422 ? await response.text() :
     response.status === 404 ? "Nachricht nicht mehr vorhanden." :
     response.status === 400 ? "Eingaben prüfen oder Suchanfrage kürzen." :
@@ -81,13 +66,19 @@ async function request(path,params={},binary=false) {
 const locationArgs = () => ({live:Number(live),account,folder});
 const folderName = name => ({INBOX:"Posteingang",Drafts:"Entwürfe",Sent:"Gesendet",Trash:"Papierkorb",Junk:"Spam",Archive:"Archiv"})[name] || name;
 const count = n => n == null ? "" : n.toLocaleString("de-DE");
-function navigation() {
-  const nav = $("nav"), selector = $("#accounts");
-  nav.replaceChildren(); selector.replaceChildren();
-  if (profile.sender) selector.add(new Option("Live · " + profile.sender,"live"));
+function choices() {
+  const selector = $("#accounts");
+  selector.replaceChildren();
+  for (const a of profiles) if (a.sender) selector.add(new Option("Live · " + a.name,"live:"+a.key));
   selector.add(new Option("Archiv · Alle Konten",""));
-  for (const a of accounts) selector.add(new Option("Archiv · " + a.name,a.key));
-  selector.value = live ? "live" : account;
+  for (const a of profiles) selector.add(new Option("Archiv · " + a.name,a.key));
+  selector.value = live ? "live:"+account : account;
+  $("#compose").hidden = !profiles.some(a=>a.sender);
+}
+function navigation() {
+  const nav = $("nav");
+  nav.replaceChildren();
+  choices();
   const current = live ? box : accounts.find(a => a.key === account);
   $("#name").textContent = current ? current.name.split("@")[0] : "SuperNMailArchiv";
   $("#address").textContent = current?.name || "Alle Konten";
@@ -127,8 +118,8 @@ function resetFilters() {
   }
 }
 function switchMode(value) {
-  live = value === "live";
-  account = live ? "" : value;
+  live = value.startsWith("live:");
+  account = live ? value.slice(5) : value;
   folder = live ? "INBOX" : "";
   $("#sort").value = "date";
   $("#filters").hidden = $("#search").hidden = true;
@@ -146,7 +137,13 @@ async function refresh() {
   $("#total").textContent = $("#range").textContent = "";
   $("#prev").disabled = $("#next").disabled = true;
   try {
-    const data = await request("/tree",{live:Number(live)});
+    const available = await request("/profile");
+    if (id !== treeId) return;
+    profiles = available;
+    if (!profiles.length) throw Error("Keine Postfächer freigegeben.");
+    if (account && !profiles.some(a=>a.key===account && (!live || a.sender))) return switchMode("");
+    choices();
+    const data = await request("/tree",{live:Number(live),account});
     if (id !== treeId) return;
     if (live) {
       box = data;
@@ -249,7 +246,7 @@ async function openMail(m,row) {
     if (mail.cc) reader.append(element("p","Cc "+mail.cc));
     reader.append(element("p",date(mail.sent,true)+" · "+size(mail.size)),
       element("small",mail.user+" / "+folderName(mail.folder)),actions);
-    if (profile.sender) {
+    if (profiles.some(a=>a.sender)) {
       for (const [label,mode] of [["Antworten","reply"],["Allen antworten","all"],["Weiterleiten","forward"]]) {
         actions.append(button(label,()=>compose(mail,mode,args)));
       }
@@ -341,8 +338,14 @@ const editor = $("#editor"), form = $("#message");
 function compose(mail,mode,args) {
   form.reset();
   $("#error").textContent = reference = "";
-  $("#from").textContent = "Von "+profile.sender;
-  $("#copy").checked = !/@(gmail|googlemail)\.com$/i.test(profile.sender);
+  const from = $("#from");
+  from.replaceChildren();
+  for (const a of profiles) if (a.sender) from.add(new Option(a.sender,a.key));
+  const preferred = mail?.account || account;
+  if (preferred && [...from.options].some(o=>o.value===preferred)) from.value = preferred;
+  const sender = () => profiles.find(a=>a.key===from.value).sender;
+  from.onchange = ()=>$("#copy").checked = !/@(gmail|googlemail)\.com$/i.test(sender());
+  from.onchange();
   editor.showModal();
   if (!mail) return;
   const forward = mode === "forward", draft = mode === "draft";
@@ -358,7 +361,7 @@ function compose(mail,mode,args) {
       $("#to").value = mail.reply || mail.sender;
       if (mode === "all") {
         const others = [mail.recipient,mail.cc].join(",").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
-        $("#cc").value = others.filter(a=>a.trim() && !a.toLowerCase().includes(profile.sender.toLowerCase())).join(", ");
+        $("#cc").value = others.filter(a=>a.trim() && !a.toLowerCase().includes(sender().toLowerCase())).join(", ");
       }
     }
     $("#body").value = "\n\nAm "+date(mail.sent,true)+" schrieb "+mail.sender+":\n> "+mail.body.replace(/\n/g,"\n> ");
@@ -391,7 +394,7 @@ function encode(file) {
 }
 async function submit(action) {
   if (busy) return;
-  const data = {action,reference,copy:$("#copy").checked};
+  const data = {account:$("#from").value,action,reference,copy:$("#copy").checked};
   for (const n of ["to","cc","bcc","subject","body"]) data[n] = $("#"+n).value;
   const files = Array.from($("#files").files);
   if (files.reduce((s,f)=>s+f.size,0)>20*1024*1024) {
@@ -414,18 +417,20 @@ $("#discard").onclick = ()=>{ if (confirm("Nachricht verwerfen?")) { editor.clos
 $("#compose").onclick = ()=>compose();
 form.onsubmit = e=>{ e.preventDefault(); submit("send"); };
 $("#draft").onclick = ()=>submit("draft");
-$("#login").onsubmit = async e=>{
-  e.preventDefault();
-  token = $("#code").value.trim();
-  $("#code").value = "";
-  $("#notice").textContent = "Postfach wird geöffnet …";
+async function start() {
+  $("#retry").hidden = true;
   try {
-    profile = await request("/profile");
-    $("#compose").hidden = !profile.sender;
-    $("#login").hidden = true; main.hidden = false;
-    switchMode(profile.sender ? "live":"");
-  } catch (err) { if (token) $("#notice").textContent = err.message; }
-};
+    profiles = await request("/profile");
+    if (!profiles.length) throw Error("Keine Postfächer freigegeben.");
+    $("#startup").hidden = true; main.hidden = false;
+    const first = profiles.find(a=>a.sender);
+    switchMode(first ? "live:"+first.key : "");
+  } catch (err) {
+    $("#notice").textContent = err.message;
+    $("#retry").hidden = false;
+  }
+}
+$("#retry").onclick = start;
 $("#accounts").onchange = e=>switchMode(e.target.value);
 $("#search").onsubmit = e=>{ e.preventDefault(); query = $("#query").value.trim(); loadList(); };
 $("#query").oninput = ()=>{ if (!$("#query").value && query) { query = ""; loadList(); } };
@@ -440,7 +445,7 @@ $("#reset").onclick = ()=>{ resetFilters(); loadList(); };
 $("#prev").onclick = ()=>loadList(Math.max(0,offset-40));
 $("#next").onclick = ()=>loadList(offset+40);
 $("#refresh").onclick = refresh;
-$("#logout").onclick = ()=>logout();
+
 $("#menu").onclick = ()=>{
   main.classList.remove("reading");
   main.classList.toggle(matchMedia("(max-width:1000px)").matches ? "folders":"collapsed");
@@ -463,3 +468,5 @@ for (const id of ["compact","dark","auto"]) {
     try { localStorage.setItem("view."+id,n.checked); } catch {}
   };
 }
+
+start();

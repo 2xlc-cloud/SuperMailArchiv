@@ -6,19 +6,12 @@ from email.parser import BytesParser
 from http.client import HTTPConnection
 from unittest.mock import MagicMock, patch
 
-import archive
-import webmail
 import test_web_access
 
 RAW = (b'From: Anna <anna@example.org>\r\nTo: ben@example.org\r\nSubject: Projekt\r\n'
        b'Date: Wed, 9 Dec 2026 10:23:00 +0100\r\nMessage-ID: <test@example.org>\r\n\r\nHallo Ben')
 DATA = dict(action="send", to="Anna <anna@example.org>", cc="team@example.org", bcc="blind@example.org",
             subject="Anfrage", body="Hallo", files=[dict(name="gruss.txt", data="YWJj")], copy=True)
-
-
-def mailbox():
-    return webmail.Mailbox(archive.Account("imap.example.org", 993, "ben"), "private",
-                           "smtp.example.org", 587, "ben@example.org", "ben", "secret")
 
 
 def fake_client():
@@ -52,13 +45,19 @@ class LiveTests(unittest.TestCase):
         patcher = patch("webmail._connect_imap", return_value=self.client)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.server.mailbox = mailbox()
+        data = self.server.archive
+        for key, account in data.saved_accounts().items():
+            data.remember_password(key, account, "saved-" + account.user)
+        self.server.shares[self.fixture.keys["Anna"]] = dict(sender="anna@example.org")
+        self.server.shares[self.fixture.keys["Ben"]] = dict(sender="ben@example.org", user="ben",
+                                                          host="smtp.example.org", password="secret")
 
-    def post(self, data, status=200, auth=True):
+    def post(self, data, status=200, origin=True):
         with closing(HTTPConnection(*self.server.server_address, timeout=5)) as http:
             headers = {"Content-Type": "application/json", "Origin": self.server.url[:-1]}
-            if auth:
-                headers["Authorization"] = "Bearer " + self.server.code
+            if not origin:
+                headers.pop("Origin")
+            data = {"account": "Konto-2#1", **data}
             http.request("POST", "/action", json.dumps(data), headers)
             response = http.getresponse()
             self.assertEqual(response.status, status)
@@ -67,22 +66,34 @@ class LiveTests(unittest.TestCase):
     def test_isolation(self):
         self.assertEqual(self.fixture.get("/list")["total"], 44)
         self.assertEqual(self.fixture.get("/list?attach=1&since=1800000000")["total"], 0)
-        self.assertEqual(self.fixture.get("/profile"), {"sender": "ben@example.org"})
-        self.post(DATA, 401, auth=False)
-        self.server.mailbox = None
-        self.fixture.get("/tree?live=1", 403)
+        profile = self.fixture.get("/profile")
+        self.assertEqual(len(profile), 2)
+        self.assertNotIn("secret", json.dumps(profile))
+        self.assertNotIn("saved-", json.dumps(profile))
+        self.post(DATA, 403, origin=False)
+        self.server.shares = {self.fixture.keys["Anna"]: {}}
+        self.fixture.get("/tree?live=1&account=Konto-2%231", 403)
         self.post(DATA, 403)
         self.client.uid.assert_not_called()
 
+    @patch("webmail.smtplib.SMTP")
+    def test_reuse_saved_credentials(self, smtp):
+        self.post(dict(DATA, account="Konto-1#1"))
+        smtp.assert_called_once_with("example.org", 587, timeout=30)
+        smtp.return_value.login.assert_called_once_with("Anna", "saved-Anna")
+        self.server.shares = {self.fixture.keys["Ben"]: {}}
+        self.post(dict(DATA, account="Konto-1#1"), 403)
+        smtp.assert_called_once()
+
     def test_live(self):
         get = self.fixture.get
-        self.assertEqual(get("/tree?live=1")["folders"][0][-1], 1)
-        m = get("/list?live=1&folder=INBOX&unseen=1&q=Projekt")["rows"][0]
+        self.assertEqual(get("/tree?live=1&account=Konto-2%231")["folders"][0][-1], 1)
+        m = get("/list?live=1&account=Konto-2%231&folder=INBOX&unseen=1&q=Projekt")["rows"][0]
         self.assertTrue(m["unread"] and m["flagged"])
         self.assertEqual(m["key"], "9:27")
         self.assertEqual(m["size"], 400)
-        self.assertEqual(get("/mail?live=1&folder=INBOX&key=9:27")["body"], "Hallo Ben")
-        self.assertEqual(get("/eml?live=1&folder=INBOX&key=9:27"), RAW)
+        self.assertEqual(get("/mail?live=1&account=Konto-2%231&folder=INBOX&key=9:27")["body"], "Hallo Ben")
+        self.assertEqual(get("/eml?live=1&account=Konto-2%231&folder=INBOX&key=9:27"), RAW)
         data = dict(key="9:27", folder="INBOX", value=True)
         self.post(dict(data, action="seen"))
         self.client.uid.assert_called_with("STORE", "27", "+FLAGS.SILENT", r"(\Seen)")

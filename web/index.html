@@ -7,14 +7,12 @@
 <link rel="stylesheet" href="/style.css">
 <script defer src="/app.js"></script>
 <body>
-<form id="login">
+<div id="startup">
   <img src="/logo.png" width="56" alt="">
   <h1>SuperNMailArchiv</h1>
-  <label for="code">Zugangscode</label>
-  <input id="code" type="password" autocomplete="off" required autofocus>
-  <button class="primary">Postfach öffnen</button>
-  <p id="notice" role="status">Den Code findest du in der Desktop-App unter „Webzugriff“.</p>
-</form>
+  <p id="notice" role="status">Postfächer werden geladen …</p>
+  <button id="retry" hidden>Erneut versuchen</button>
+</div>
 <main hidden>
   <aside>
     <div id="identity"><span data-icon="person"></span><b id="name"></b><span id="address"></span></div>
@@ -29,7 +27,6 @@
     <button id="compose" hidden data-icon="edit" title="Neue Nachricht"> Schreiben</button>
     <button id="full" data-icon="full" title="Vollbild"></button>
     <button id="settings" data-icon="settings" title="Ansicht einstellen"></button>
-    <button id="logout" data-icon="power" title="Abmelden"></button>
   </header>
   <section>
     <div class="bar">
@@ -62,7 +59,7 @@
 <dialog id="editor">
   <form id="message">
     <div class="line"><h2>Neue Nachricht</h2><button id="discard" type="button" title="Schließen">✕</button></div>
-    <small id="from"></small>
+    <label>Von <select id="from"></select></label>
     <input id="to" placeholder="An" aria-label="An">
     <input id="cc" placeholder="Cc" aria-label="Cc">
     <input id="bcc" placeholder="Bcc" aria-label="Bcc">

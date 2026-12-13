@@ -92,6 +92,7 @@ class MailArchive(DatabaseTab):
         accounts = self.archive.saved_accounts()
         self.reload_accounts(next(iter(accounts)) if len(accounts) == 1 else None)
         self.refresh()
+        self.web.restore()
         if start_minimized and self.settings["start_hidden"]:
             if self.settings["tray"]:
                 root.withdraw()
@@ -145,7 +146,7 @@ class MailArchive(DatabaseTab):
         ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(side="left")
         self.theme_button = ttk.Button(header, text="Design …", command=self.choose_theme)
         self.theme_button.pack(side="right")
-        self.web = WebAccess(self.root, self.archive)
+        self.web = WebAccess(self.root, self.archive, self.data)
         ttk.Button(header, textvariable=self.web.caption, command=self.web.show).pack(side="right", padx=8)
         self.developer_label = ttk.Label(header, text="Entwicklermodus", style="Developer.TLabel")
         self.status = tk.StringVar(value="Bereit")
@@ -1343,6 +1344,7 @@ class MailArchive(DatabaseTab):
     def reload_accounts(self, select=None):
         self.reload_filters()
         self.accounts = self.archive.saved_accounts()
+        self.web.prune(self.accounts)
         self.account_table.delete(*self.account_table.get_children())
         for key, account in self.accounts.items():
             self.account_table.insert("", "end", iid=str(key),
