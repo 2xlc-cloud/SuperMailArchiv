@@ -51,6 +51,15 @@
         <option value="sender">Absender</option><option value="subject">Betreff</option><option value="size">Größe ↓</option>
       </select>
     </div>
+    <div id="selection" hidden>
+      <button type="button" id="selClear" data-icon="close" title="Auswahl aufheben (Esc)"></button>
+      <b id="selCount" aria-live="polite"></b>
+      <button type="button" id="selAll">Alle</button>
+      <button type="button" id="selRead">Gelesen</button>
+      <button type="button" id="selUnread">Ungelesen</button>
+      <select id="selMove" aria-label="Auswahl verschieben"></select>
+      <button type="button" id="selTrash" data-icon="trash" title="In den Papierkorb (Entf)"> Löschen</button>
+    </div>
     <div id="rows"></div>
     <footer><button id="prev">‹ Zurück</button><span id="range"></span><button id="next">Weiter ›</button></footer>
   </section>

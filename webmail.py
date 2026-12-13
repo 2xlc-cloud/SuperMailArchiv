@@ -37,13 +37,19 @@ def select(client, folder, write=False):
     return int(value)
 
 
-def selected_uid(client, folder, key, write=False):
-    if not re.fullmatch(r"[0-9]{1,10}:[0-9]{1,10}", key):
+def selected_uids(client, folder, keys, write=False):
+    """The IMAP numbers of the message keys, which all belong to the folder's current state."""
+    if not isinstance(keys, list) or not 0 < len(keys) <= 200 or not all(
+            isinstance(key, str) and re.fullmatch(r"[0-9]{1,10}:[0-9]{1,10}", key) for key in keys):
         raise ValueError
-    validity, uid = key.split(":")
-    if select(client, folder, write) != int(validity):
+    validity = select(client, folder, write)
+    if any(int(key.split(":")[0]) != validity for key in keys):
         raise MailError("Der Ordner hat sich geändert. Bitte aktualisieren.")
-    return uid
+    return [key.split(":")[1] for key in keys]
+
+
+def selected_uid(client, folder, key, write=False):
+    return selected_uids(client, folder, [key], write)[0]
 
 
 def folders(client):
@@ -197,7 +203,9 @@ class Mailbox:
     def change(self, data):
         folder = data["folder"]
         with self.connect() as client:
-            uid = selected_uid(client, folder, data["key"], True)
+            # One message ("key") or a selection ("keys"), handled with a single command.
+            keys = data["keys"] if "keys" in data else [data["key"]]
+            uid = ",".join(selected_uids(client, folder, keys, True))
             if data["action"] == "move":
                 if "MOVE" not in client.capabilities:
                     raise MailError("Der Server unterstützt kein sicheres Verschieben (MOVE).")

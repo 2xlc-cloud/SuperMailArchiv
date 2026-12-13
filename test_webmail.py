@@ -99,7 +99,15 @@ class LiveTests(unittest.TestCase):
         self.client.uid.assert_called_with("STORE", "27", "+FLAGS.SILENT", r"(\Seen)")
         self.post(dict(data, action="move", target="Trash"))
         self.client.uid.assert_called_with("MOVE", "27", '"Trash"')
+        many = dict(folder="INBOX", keys=["9:27", "9:28"])
+        self.post(dict(many, action="move", target="Trash"))
+        self.client.uid.assert_called_with("MOVE", "27,28", '"Trash"')
+        self.post(dict(many, action="seen", value=False))
+        self.client.uid.assert_called_with("STORE", "27,28", "-FLAGS.SILENT", r"(\Seen)")
         self.client.uid.reset_mock()
+        for keys in ([], ["9:27", "9:1,9:2"], "9:27"):
+            self.post(dict(many, action="move", target="Trash", keys=keys), 400)
+        self.post(dict(many, action="move", target="Trash", keys=["9:27", "8:28"]), 422)
         self.post(dict(data, action="move", target="Trash", key="8:27"), 422)
         self.client.uid.assert_not_called()
 

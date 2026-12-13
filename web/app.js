@@ -267,6 +267,7 @@ async function loadList(start=0) {
   $("#prev").disabled = $("#next").disabled = true;
   $("#range").textContent = $("#total").textContent = "";
   reader.replaceChildren();
+  selected.clear(); anchor = null; updateSelection();
   rows.replaceChildren(element("p","Laden …","empty"));
   try {
     const data = await request("/list",{...locationArgs(),...filters(),offset,q:query,sort:$("#sort").value});
@@ -277,9 +278,14 @@ async function loadList(start=0) {
     for (const m of data.rows) {
       rememberContacts(m.sender,m.recipient);
       const row = button("",event => {
-        if (event.detail < 2) openMail(m,row);
+        const check = event.target.closest(".check");
+        // On the phone a tap keeps selecting once a selection is started.
+        if (live && (check || event.ctrlKey || event.metaKey || event.shiftKey || mobile.matches && selected.size)) {
+          select(row,event.shiftKey);
+        } else if (event.detail < 2) openMail(m,row);
       },"row");
-      row.ondblclick = maximizeMail;
+      row.dataset.key = m.key;
+      row.ondblclick = event => { if (!selected.size && !event.target.closest(".check")) maximizeMail(); };
       row.title = "Doppelklick zum maximierten Öffnen";
       row.classList.toggle("unread",!!m.unread);
       const detail = element("span","","details");
@@ -287,7 +293,13 @@ async function loadList(start=0) {
       const top = element("span","","line"), bottom = element("span","","line");
       top.append(element("span",(m.flagged ? "★ ":"") + (from || "Unbekannt").replace(/\s*<[^>]+>$/,"").replace(/^"|"$/g,"") || from,"cut"),element("time",date(m.sent)));
       bottom.append(element("span",(m.has_attachments ? "📎 ":"") + (m.subject || "(Ohne Betreff)"),"cut"),element("small",size(m.size)));
-      detail.append(top,bottom); row.append(detail); rows.append(row);
+      detail.append(top,bottom);
+      if (live) {
+        const check = element("span","","check");
+        check.title = "Auswählen (Umschalt für einen Bereich)";
+        row.append(check);
+      }
+      row.append(detail); rows.append(row);
     }
     const n = data.rows.length;
     if (!n) rows.append(element("p","Keine Nachrichten gefunden","empty"));
@@ -299,6 +311,75 @@ async function loadList(start=0) {
   } finally { if (id === listId) $("#prev").disabled = !offset; }
 }
 
+const selected = new Set();
+let anchor = null;
+// Several folders can have the trash role; the one highest in the tree is the account's own.
+function trashFolder() {
+  const depth = f => f[1] ? f[0].split(f[1]).length : 1;
+  return box.folders?.filter(f=>f[2]==="trash").sort((a,b)=>depth(a)-depth(b))[0]?.[0];
+}
+function updateSelection() {
+  const list = [...rows.querySelectorAll(".row")];
+  for (const row of list) {
+    const on = selected.has(row.dataset.key);
+    row.classList.toggle("selected",on);
+    row.setAttribute("aria-selected",String(on));
+  }
+  $("#selection").hidden = !selected.size;
+  if (!selected.size) return;
+  $("#selCount").textContent = selected.size+" ausgewählt";
+  const move = $("#selMove"), trash = trashFolder();
+  move.replaceChildren(new Option("Verschieben …",""));
+  for (const [name] of box.folders) if (name !== folder) move.add(new Option(folderName(name),name));
+  move.hidden = !box.movable;
+  $("#selTrash").hidden = !box.movable || !trash || trash === folder;
+}
+function select(row,range) {
+  const list = [...rows.querySelectorAll(".row")];
+  const from = list.findIndex(r=>r.dataset.key === anchor), to = list.indexOf(row);
+  if (range && from >= 0) {
+    for (const r of list.slice(Math.min(from,to),Math.max(from,to)+1)) selected.add(r.dataset.key);
+  } else {
+    const key = row.dataset.key;
+    if (!selected.delete(key)) selected.add(key);
+    anchor = key;
+  }
+  updateSelection();
+}
+function selectAll() {
+  for (const row of rows.querySelectorAll(".row")) selected.add(row.dataset.key);
+  updateSelection();
+}
+function clearSelection() { selected.clear(); anchor = null; updateSelection(); }
+let changing = false;
+async function changeSelected(action,value,target) {
+  if (changing || !selected.size) return;
+  changing = true;
+  const keys = [...selected], number = keys.length === 1 ? "1 Nachricht" : keys.length+" Nachrichten";
+  const where = locationArgs();
+  try {
+    await request("/action",{...where,keys,action,value,target});
+    if (action === "move") {
+      toast(number+(target === trashFolder() ? " in den Papierkorb" : " nach "+folderName(target))+" verschoben.");
+    }
+    if (where.account === account && where.folder === folder) refresh();
+  } catch (e) { toast(e.message); }
+  finally { changing = false; }
+}
+const trashSelected = () => { if (!$("#selTrash").hidden) changeSelected("move",true,trashFolder()); };
+$("#selClear").onclick = clearSelection;
+$("#selAll").onclick = selectAll;
+$("#selRead").onclick = ()=>changeSelected("seen",true);
+$("#selUnread").onclick = ()=>changeSelected("seen",false);
+$("#selMove").onchange = e=>{ if (e.target.value) changeSelected("move",true,e.target.value); };
+$("#selTrash").onclick = trashSelected;
+document.addEventListener("keydown",e=>{
+  if (!live || e.target.closest("input,textarea,select,dialog,[contenteditable]")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); selectAll(); }
+  else if (!selected.size) return;
+  else if (e.key === "Escape") clearSelection();
+  else if (e.key === "Delete" && !e.repeat) { e.preventDefault(); trashSelected(); }
+});
 async function download(key,name,index) {
   try {
     const blob = await request(index === undefined ? "/eml":"/file",{...locationArgs(),key,index},true);
@@ -388,7 +469,7 @@ async function openMail(m,row) {
           move.value = "";
         };
         actions.append(move);
-        const trash = box.folders.find(f=>f[2]==="trash")?.[0];
+        const trash = trashFolder();
         if (trash && trash !== folder) actions.append(button("Papierkorb",()=>change("move",true,trash)));
       }
       if (m.unread) change("seen",true);
