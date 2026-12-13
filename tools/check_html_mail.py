@@ -28,7 +28,23 @@ window.addEventListener("load",()=>{
       && doc.images.length===1 && doc.images[0].naturalWidth===1 && doc.images[0].width===17
       && !doc.querySelector("script,input,form,iframe,[onload]") && !document.querySelector(".banner")
       && doc.documentElement.scrollWidth<=frame.clientWidth && frame.clientWidth>200;
-    document.title=ok?"HTML-PASS":"HTML-FAIL";
+    if (!ok) { document.title="HTML-FAIL"; return; }
+    request=async()=>({html:sample.replaceAll("/pixel","/image"),images,body:"Text",files:[],sent:1,size:10,folder:"INBOX"});
+    const open=()=>openMail({key:"test"},document.createElement("button"));
+    open().then(()=>setTimeout(async()=>{
+      const current=()=>reader.querySelector("iframe");
+      if (current()?.contentDocument.images[1]?.naturalWidth!==1) return;
+      $("#remoteImages").click();
+      await open();
+      setTimeout(async()=>{
+        if (current()?.contentDocument.images.length!==1) return;
+        $("#showHtml").click();
+        await open();
+        if (!current() && reader.querySelector(".body").textContent==="Text") document.title="HTML-PASS";
+        $("#showHtml").click();
+        $("#remoteImages").click();
+      },300);
+    },400));
   },600);
 });
 """
@@ -39,6 +55,9 @@ if __name__ == "__main__":
     hits = []
     class TestHandler(Request):
         def dispatch(self):
+            if self.path == "/image":
+                from base64 import b64decode
+                return self.reply(200, b64decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="), "image/gif")
             if self.path == "/pixel":
                 hits.append(self.path)
                 return self.reply(404)
@@ -52,7 +71,7 @@ if __name__ == "__main__":
         for width in (1250, 560):
             output = subprocess.check_output([str(edge), "--headless", "--no-first-run", "--disable-gpu",
                 "--disable-background-networking", "--user-data-dir="+profile, f"--window-size={width},850",
-                "--virtual-time-budget=1500", "--dump-dom", server.url], timeout=35)
+                "--virtual-time-budget=2500", "--dump-dom", server.url], timeout=35)
             assert b"<title>HTML-PASS</title>" in output and not hits, (output[:350], hits)
             print("HTML OK", width)
         server.shutdown()

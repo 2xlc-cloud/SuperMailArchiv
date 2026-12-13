@@ -297,11 +297,11 @@ async function openMail(m,row) {
     mail.files.forEach((name,i)=>reader.append(button("↓ "+name,()=>download(m.key,name,i))));
     const body = element("div",mail.body || "(Kein Nachrichtentext)","body");
     reader.append(body);
-    if (mail.html) {
+    if (mail.html?.trim()) {
       let allowRemote = false;
       function showHtml() {
         loadImages.hidden = true;
-        body.replaceChildren(formatMail(mail.html, mail.images, allowRemote, () => {
+        body.replaceChildren(formatMail(mail.html, mail.images, allowRemote || $("#remoteImages").checked, () => {
           loadImages.hidden = false;
         }));
       }
@@ -318,6 +318,7 @@ async function openMail(m,row) {
         toggle.textContent = formatted ? "Nur Text":"HTML anzeigen";
       });
       actions.append(toggle, loadImages);
+      if ($("#showHtml").checked) toggle.click();
     }
   } catch (e) { if (id === mailId) reader.textContent = e.message; }
 }
@@ -547,9 +548,12 @@ $("#full").onclick = async ()=>{
   try { if (document.fullscreenElement) await document.exitFullscreen(); else await main.requestFullscreen(); }
   catch { alert("Vollbild ist in diesem Browser nicht verfügbar."); }
 };
-const autoOpen = $("#auto");
-autoOpen.checked = preference("auto") === "true";
-autoOpen.onchange = ()=>remember("auto",autoOpen.checked);
+for (const id of ["auto","showHtml","remoteImages"]) {
+  const input = $("#"+id);
+  const saved = preference(id);
+  if (saved !== null) input.checked = saved === "true";
+  input.onchange = ()=>remember(id,input.checked);
+}
 
 // Name, background, message, sidebar, selection, header, profile, accent, light mode
 const themes = [
