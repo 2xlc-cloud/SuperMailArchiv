@@ -17,7 +17,8 @@ const paths = {
   settings:"M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6h4V3Zm6 12v6h4v-6Z",
   power:"M12 2v10M7 5a9 9 0 1 0 10 0", edit:"M3 21l5-1L21 7l-4-4L4 16ZM14 6l4 4",
   clip:"M21 11l-9 9a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8",
-  minimize:"M5 19h14", close:"M5 5l14 14M19 5 5 19"
+  minimize:"M5 19h14", close:"M5 5l14 14M19 5 5 19",
+  select:"M4 4h16v16H4Zm4 8 3 3 5-6"
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -279,9 +280,9 @@ async function loadList(start=0) {
       rememberContacts(m.sender,m.recipient);
       const row = button("",event => {
         const check = event.target.closest(".check");
-        // On the phone a tap keeps selecting once a selection is started.
-        if (live && (check || event.ctrlKey || event.metaKey || event.shiftKey || mobile.matches && selected.size)) {
-          select(row,event.shiftKey);
+        // On the phone every tap selects while multiple selection is on.
+        if (live && (check || event.ctrlKey || event.metaKey || event.shiftKey || multi && mobile.matches)) {
+          setMulti(true); select(row,event.shiftKey);
         } else if (event.detail < 2) openMail(m,row);
       },"row");
       row.dataset.key = m.key;
@@ -346,7 +347,19 @@ function select(row,range) {
   }
   updateSelection();
 }
+// Off by default; the browser remembers the choice.
+let multi = false;
+function setMulti(value) {
+  multi = value;
+  main.classList.toggle("multi",multi);
+  $("#selectMode").classList.toggle("marked",multi);
+  $("#selectMode").setAttribute("aria-pressed",String(multi));
+  if (!multi) clearSelection();
+  remember("multi",multi);
+}
+$("#selectMode").onclick = ()=>setMulti(!multi);
 function selectAll() {
+  setMulti(true);
   for (const row of rows.querySelectorAll(".row")) selected.add(row.dataset.key);
   updateSelection();
 }
@@ -1093,4 +1106,5 @@ font.value = fonts.includes(preference("font")) ? preference("font") : fonts[0];
 scale.value = preference("size") || "15";
 typography();
 applyTheme();
+setMulti(preference("multi") === "true");
 start();

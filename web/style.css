@@ -61,7 +61,8 @@ footer{padding:6px 12px;border-top:1px solid var(--line)}
 .row.active{background:var(--active);box-shadow:inset 3px 0 var(--top)}
 .row{user-select:none}
 .row.selected{background:var(--active)}
-.check{flex:none;display:grid;place-items:center;width:20px;height:20px;margin-right:4px;border:2px solid var(--muted);border-radius:50%;opacity:.55}
+.check{display:none}
+.multi .check{flex:none;display:grid;place-items:center;width:20px;height:20px;margin-right:4px;border:2px solid var(--muted);border-radius:50%;opacity:.55}
 .row:hover .check{opacity:1}
 .selected .check{opacity:1;border-color:var(--accent);background:var(--accent);color:var(--paper)}
 .selected .check::after{content:"✓";font-size:13px;font-weight:700}
@@ -114,7 +115,7 @@ main.reading article,#back{display:block}
 #error{color:#c64639}
 #compose{background:#ffffff21;border-radius:4px}
 #compose svg{margin-right:4px}
-#filter.marked{background:var(--active)}
+#filter.marked,#selectMode.marked{background:var(--active)}
 main.live .offline,main:not(.live) .online{display:none}
 #reader select{max-width:100%;margin-top:10px;background:var(--active)}
 @media(max-width:540px){#full,#day,#today{display:none}}
