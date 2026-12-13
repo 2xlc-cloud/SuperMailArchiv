@@ -5,7 +5,7 @@ import sys
 import winreg
 from pathlib import Path
 
-from app_info import APP_NAME, LEGACY_NAME
+from app_info import APP_NAME, LEGACY_NAMES
 from appearance import THEMES
 
 DEFAULTS = {"theme": "dark", "tray": True, "start_hidden": True, "interval": 0, "developer": False,
@@ -88,19 +88,22 @@ def autostart_entry():
 
 
 def migrate_autostart():
-    """Autostart entries from before the renaming (1.23.0) are registered under the old name: move them to the new
-    name, started by this program. Returns True when an entry was moved."""
+    """Autostart entries from before a renaming are registered under an earlier name: move them to the new name,
+    started by this program. Returns True when an entry was moved."""
+    moved = False
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:
-            try:
-                winreg.QueryValueEx(key, LEGACY_NAME)
-            except FileNotFoundError:
-                return False
-            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, autostart_command())
-            winreg.DeleteValue(key, LEGACY_NAME)
-            return True
+            for name in LEGACY_NAMES:
+                try:
+                    winreg.QueryValueEx(key, name)
+                except FileNotFoundError:
+                    continue
+                winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, autostart_command())
+                winreg.DeleteValue(key, name)
+                moved = True
     except OSError:
-        return False
+        pass
+    return moved
 
 
 def set_autostart(enabled):

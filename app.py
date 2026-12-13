@@ -41,7 +41,7 @@ class MailArchive(DatabaseTab):
         self.root = root
         self.data = data
         self.settings = Settings(data)
-        migrate_autostart()  # Autostart entry from before the renaming (1.23.0).
+        migrate_autostart()  # Autostart entry from before a renaming.
         self.events = queue.Queue()
         # Created first: its hidden window marks the running instance, also during a long conversion below.
         self.tray = TrayIcon(APP_NAME, lambda action: self.events.put(("tray", action)))

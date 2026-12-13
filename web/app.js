@@ -144,7 +144,7 @@ function navigation() {
   nav.replaceChildren();
   choices();
   const current = live ? box : accounts.find(a => a.key === account);
-  $("#name").textContent = current ? current.name.split("@")[0] : "SuperNMailArchiv";
+  $("#name").textContent = current ? current.name.split("@")[0] : "SuperNMail";
   $("#address").textContent = current?.name || "Alle Konten";
   showAvatar(current?.name || "");
   const sum = a => a.folders.reduce((s,f) => s + (f[3] || 0),0);

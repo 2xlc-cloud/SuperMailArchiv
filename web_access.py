@@ -402,7 +402,7 @@ class WebAccess:
             self.window.lift()
             return
         win = self.window = tk.Toplevel(self.root)
-        win.title("Webzugriff · SuperNMailArchiv")
+        win.title("Webzugriff · SuperNMail")
         win.transient(self.root)
         panel = ttk.Frame(win, padding=18)
         panel.pack(fill="both", expand=True)

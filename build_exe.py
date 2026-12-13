@@ -98,15 +98,16 @@ def write_release_files(dist):
     """SHA256SUMS.txt (and its signature, if the signing key exists) for a GitHub release; see README."""
     import hashlib
 
-    from app_info import LEGACY_NAME
+    from app_info import LEGACY_NAMES
 
     exe = dist / f"{APP_NAME}.exe"
-    # Same program under the name up to 1.22.0, so installed older versions find their update (see README).
-    legacy = dist / f"{LEGACY_NAME}.exe"
-    shutil.copyfile(exe, legacy)
+    # Same program under the earlier names, so installed older versions find their update (see README).
+    copies = [dist / f"{name}.exe" for name in LEGACY_NAMES]
+    for copy in copies:
+        shutil.copyfile(exe, copy)
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
     sums = dist / "SHA256SUMS.txt"
-    sums.write_text(f"{digest} *{exe.name}\n{digest} *{legacy.name}\n", encoding="utf-8")
+    sums.write_text("".join(f"{digest} *{path.name}\n" for path in (exe, *copies)), encoding="utf-8")
     sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
     import sign_release
 

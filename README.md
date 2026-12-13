@@ -1,6 +1,6 @@
-# SuperNMailArchiv
+# SuperNMail
 
-SuperNMailArchiv (bis Version 1.22.0: SuperMailBackup) archiviert E-Mails mehrerer IMAP-Konten in einer lokalen SQLite-Datenbank und bietet eine Offline-Suche mit Mailvorschau. Die Oberfläche folgt dem Design von SuperPyBackup. Oben links neben dem Programmtitel steht das Logo: ein Archivkasten mit Briefumschlag auf einem Farbverlauf von Violett nach Cyan. Es wird beim Start passend zur Bildschirmskalierung gezeichnet. Beim ersten Start ist das dunkle Design „Nachtblau“ aktiv; oben rechts unter **Design …** stehen 20 Designs zur Wahl.
+SuperNMail (bis Version 1.35.0: SuperNMailArchiv, bis 1.22.0: SuperMailBackup) archiviert E-Mails mehrerer IMAP-Konten in einer lokalen SQLite-Datenbank und bietet eine Offline-Suche mit Mailvorschau. Die Oberfläche folgt dem Design von SuperPyBackup. Oben links neben dem Programmtitel steht das Logo: ein Archivkasten mit Briefumschlag auf einem Farbverlauf von Violett nach Cyan. Es wird beim Start passend zur Bildschirmskalierung gezeichnet. Beim ersten Start ist das dunkle Design „Nachtblau“ aktiv; oben rechts unter **Design …** stehen 20 Designs zur Wahl.
 
 ## Starten
 
@@ -11,7 +11,7 @@ Aus dem Quellcode starten:
 1. Unter Windows Python 3.10 oder neuer mit Tkinter installieren.
 2. Das Repository klonen oder über GitHub als ZIP herunterladen und entpacken.
 3. Für die HTML-Ansicht einmalig `python -m pip install tkinterweb` ausführen (ohne das Paket läuft die App, zeigt Mails aber nur als Text).
-4. [Start-SuperNMailArchiv.cmd](Start-SuperNMailArchiv.cmd) per Doppelklick ausführen.
+4. [Start-SuperNMail.cmd](Start-SuperNMail.cmd) per Doppelklick ausführen.
 5. Im Reiter **Konten** IMAP-Server, TLS-Port und Benutzername hinterlegen. Standardmäßig verwendet die App Port 993.
 6. Das Passwort oder App-Passwort eingeben und **Abrufen** wählen. Konten mit ausschließlich OAuth werden derzeit nicht unterstützt.
 
@@ -90,7 +90,7 @@ Ein erneuter Start der App öffnet das bereits laufende Fenster, statt eine zwei
 
 ### Pushover-Meldung (1.25.0)
 
-Unter „Einstellungen“ → „Automatischer Abruf“ lässt sich eine Webhook-Adresse speichern (wie in ansible-lab; verschlüsselt für das aktuelle Windows-Konto). Scheitert der automatische Abruf, erhält sie Titel (`SuperNMailArchiv Fehler: <PC>`) und Text als JSON (`title`, `body`). Gemeldet werden der erste Fehler, ein geänderter Grund und die Erholung. Manuelle Abrufe melden nichts. „-“ speichern entfernt die Adresse. Auf pushover.net gehören beim Webhook `{{title}}` als Titel und `{{body}}` als Text.
+Unter „Einstellungen“ → „Automatischer Abruf“ lässt sich eine Webhook-Adresse speichern (wie in ansible-lab; verschlüsselt für das aktuelle Windows-Konto). Scheitert der automatische Abruf, erhält sie Titel (`SuperNMail Fehler: <PC>`) und Text als JSON (`title`, `body`). Gemeldet werden der erste Fehler, ein geänderter Grund und die Erholung. Manuelle Abrufe melden nichts. „-“ speichern entfernt die Adresse. Auf pushover.net gehören beim Webhook `{{title}}` als Titel und `{{body}}` als Text.
 
 ## Datenbank
 
@@ -100,7 +100,7 @@ Der Reiter **Datenbank** zeigt und pflegt den Archivordner:
 
 - **Archivordner:** Pfad des geöffneten Ordners, **Im Explorer zeigen**, **Anderen Archivordner öffnen …** (z. B. auf einem anderen Laufwerk), **Neuen Archivordner anlegen …** (leerer Ordner) und **Standardarchiv verwenden**. Beim Wechsel startet die App neu. Fehlt der gewählte Ordner beim Start (etwa ein nicht angeschlossenes Laufwerk), fragt die App, ob sie stattdessen das Standardarchiv öffnen soll; sie legt dort nie stillschweigend ein leeres Archiv an.
 - **Übersicht** und **Konto-Dateien:** Größe, ungenutzter Platz, Anzahl Mails, Zeitraum, Stand des Suchindex, freier Speicher; je Datei Konto, Mails und Größe.
-- **Sicherung erstellen …:** Legt am gewählten Ort einen neuen Ordner `SuperNMailArchiv-Sicherung <Datum>` mit einer geprüften Kopie jeder Konto-Datei an. Ein Abbruch oder Fehler hinterlässt keinen halben Sicherungsordner.
+- **Sicherung erstellen …:** Legt am gewählten Ort einen neuen Ordner `SuperNMail-Sicherung <Datum>` mit einer geprüften Kopie jeder Konto-Datei an. Ein Abbruch oder Fehler hinterlässt keinen halben Sicherungsordner.
 - **Sicherung wiederherstellen …:** Ersetzt den Inhalt des Archivordners nach einer Rückfrage durch einen Sicherungsordner – oder durch eine einzelne Archivdatei einer Version bis 1.17, die dabei auf Konto-Dateien aufgeteilt wird. Das geschieht beim Neustart, bevor die App das Archiv benutzt. Die bisherigen Konto-Dateien bleiben im Unterordner `vor-Wiederherstellung <Datum>` erhalten. Gespeicherte Passwörter lassen sich nur unter demselben Windows-Benutzer entschlüsseln.
 - **Schnell prüfen / Vollständig prüfen:** Prüft jede Konto-Datei (SQLite `quick_check` bzw. `integrity_check`), die Verweise zwischen Mails und Konten und den Suchindex.
 - **Komprimieren:** Schreibt die Konto-Dateien neu und gibt ungenutzten Platz frei (VACUUM), z. B. nach dem Löschen im Entwicklermodus.
@@ -152,7 +152,7 @@ python -m pip install pyinstaller tkinterweb
 python build_exe.py
 ~~~
 
-Der Build erzeugt die Datei **dist/SuperNMailArchiv.exe** und dieselbe Datei noch einmal als **dist/SuperMailBackup.exe** (alter Name, siehe unten). Die Architektur der EXE entspricht der verwendeten Python-Installation. Daneben entstehen **dist/SHA256SUMS.txt** und, wenn der Signaturschlüssel vorhanden ist, **dist/SHA256SUMS.txt.sig**.
+Der Build erzeugt die Datei **dist/SuperNMail.exe** und dieselbe Datei noch einmal als **dist/SuperNMailArchiv.exe** und **dist/SuperMailBackup.exe** (alte Namen, siehe unten). Die Architektur der EXE entspricht der verwendeten Python-Installation. Daneben entstehen **dist/SHA256SUMS.txt** und, wenn der Signaturschlüssel vorhanden ist, **dist/SHA256SUMS.txt.sig**.
 
 Ab 1.30.3 entpackt die EXE ihre Python-Module beim Start in ein eigenes temporäres Verzeichnis. Beim Update oder Zurücksetzen kann der laufende Prozess so weiterhin seine eigenen Module laden. Der Build prüft das vor der Signierung an einer laufenden Kopie. Bei älteren Versionen kann beim Wechsel noch einmal ein Dekomprimierungsfehler auftreten. Um ihn zu vermeiden, die alte App auch im Infobereich beenden und die neue EXE bei geschlossener App einspielen.
 
@@ -160,11 +160,13 @@ Ab 1.30.3 entpackt die EXE ihre Python-Module beim Start in ein eigenes temporä
 
 Der geheime Signaturschlüssel liegt außerhalb des Repositorys unter `%USERPROFILE%\.supermailbackup\release-signing.key`; nur das eigene Windows-Konto hat Zugriff. Er gehört in eine Datensicherung: Geht er verloren, akzeptieren bestehende Installationen keine neuen Versionen mehr. Ein neuer Schlüssel entsteht nur mit `python tools\sign_release.py keygen`; sein öffentlicher Teil muss dann in `updater.RELEASE_PUBLIC_KEYS` stehen.
 
-Eine Release braucht alle vier Dateien, als Tag die Versionsnummer mit vorangestelltem `v`:
+Eine Release braucht alle fünf Dateien, als Tag die Versionsnummer mit vorangestelltem `v`:
 
 ~~~powershell
 python build_exe.py
-gh release create v1.23.0 dist\SuperNMailArchiv.exe dist\SuperMailBackup.exe dist\SHA256SUMS.txt dist\SHA256SUMS.txt.sig --title "SuperNMailArchiv 1.23.0"
+gh release create v1.23.0 dist\SuperNMail.exe dist\SuperNMailArchiv.exe dist\SuperMailBackup.exe dist\SHA256SUMS.txt dist\SHA256SUMS.txt.sig --title "SuperNMail 1.23.0"
 ~~~
 
-**Umbenennung (1.23.0):** Bis Version 1.22.0 hieß das Programm SuperMailBackup. Installierte ältere Versionen suchen ihr Update unter dem Namen `SuperMailBackup.exe` und behalten diesen Dateinamen auch danach. Darum enthält jede Release das Programm unter beiden Namen; `SHA256SUMS.txt` führt beide (gleiche Prüfsumme). Ein Autostart-Eintrag unter dem alten Namen wird beim Start auf den neuen Namen umgestellt. Interne Kennungen bleiben absichtlich beim alten Namen: das Fenster für die Einzelinstanz-Prüfung (eine ältere Instanz wird weiter erkannt), die Kopfzeile `X-SuperMailBackup-Resent` und der Ordner `%LOCALAPPDATA%\MailArchiv` mit Archiv und Einstellungen. Der Name des GitHub-Repositorys bleibt `SuperMailArchiv`, weil installierte Versionen Downloads nur von dort annehmen.
+**Umbenennung (1.36.0):** Bis Version 1.35.0 hieß das Programm SuperNMailArchiv. Releases enthalten es deshalb auch unter diesem Namen, und installierte Kopien behalten ihren Dateinamen. Ein Autostart-Eintrag wird auf den neuen Namen umgestellt. Daten und Einstellungen bleiben in `%LOCALAPPDATA%\MailArchiv`; ältere Sicherungen lassen sich weiter wiederherstellen. Das GitHub-Repository soll später `SuperNMail` heißen: Installationen ab 1.36.0 nehmen Downloads von beiden Namen an, ältere müssen vorher aktualisiert sein.
+
+**Umbenennung (1.23.0):** Bis Version 1.22.0 hieß das Programm SuperMailBackup. Installierte ältere Versionen suchen ihr Update unter dem Namen `SuperMailBackup.exe` und behalten diesen Dateinamen auch danach. Darum enthält jede Release das Programm unter beiden Namen; `SHA256SUMS.txt` führt beide (gleiche Prüfsumme). Ein Autostart-Eintrag unter dem alten Namen wird beim Start auf den neuen Namen umgestellt. Interne Kennungen bleiben absichtlich beim alten Namen: das Fenster für die Einzelinstanz-Prüfung (eine ältere Instanz wird weiter erkannt), die Kopfzeile `X-SuperMailBackup-Resent` und der Ordner `%LOCALAPPDATA%\MailArchiv` mit Archiv und Einstellungen. 

@@ -1,6 +1,6 @@
-APP_NAME = "SuperNMailArchiv"
-# Name up to 1.22.0. Installed copies keep this EXE name after updating, so releases ship the program under both
-# names; internal markers (single-instance window, resend header) keep the old name on purpose.
-LEGACY_NAME = "SuperMailBackup"
-VERSION = (1, 35, 0)
+APP_NAME = "SuperNMail"
+# Earlier names: up to 1.35.0 and up to 1.22.0. Installed copies keep their EXE name after updating, so releases ship
+# the program under all names; internal markers (single-instance window, resend header, data folder) stay.
+LEGACY_NAMES = ("SuperNMailArchiv", "SuperMailBackup")
+VERSION = (1, 36, 0)
 VERSION_TEXT = ".".join(map(str, VERSION))
