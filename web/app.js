@@ -77,6 +77,40 @@ function choices() {
   selector.value = live ? "live:"+account : account;
   $("#compose").hidden = !profiles.some(a=>a.sender);
 }
+// The picture stays in this browser, one per address.
+let avatarOwner = "";
+function showAvatar(owner) {
+  avatarOwner = owner;
+  const saved = preference("avatar."+owner);
+  const picture = $("#avatar img");
+  if (saved) picture.src = saved; else picture.removeAttribute("src");
+  picture.hidden = $("#avatarReset").hidden = !saved;
+  $("#avatar svg").style.display = saved ? "none" : "";
+}
+async function changeAvatar(file,owner) {
+  try {
+    if (!["image/png","image/jpeg"].includes(file.type)) throw Error();
+    const image = await createImageBitmap(file);
+    const side = Math.min(image.width,image.height);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    // Centre crop to a square; small enough for the browser's storage.
+    canvas.getContext("2d").drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,256,256);
+    image.close();
+    localStorage.setItem("view.avatar."+owner,canvas.toDataURL("image/png"));
+    showAvatar(avatarOwner);
+  } catch { toast("Bild nicht übernommen. Bitte eine PNG- oder JPG-Datei wählen."); }
+}
+$("#avatar").onclick = ()=>{ $("#avatarFile").dataset.owner = avatarOwner; $("#avatarFile").click(); };
+$("#avatarFile").onchange = e=>{
+  const [file] = e.target.files;
+  if (file) changeAvatar(file,e.target.dataset.owner);
+  e.target.value = "";
+};
+$("#avatarReset").onclick = ()=>{
+  try { localStorage.removeItem("view.avatar."+avatarOwner); } catch {}
+  showAvatar(avatarOwner);
+};
 // The server list is ordered by role; put every folder below its real parent.
 function folderTree(folders) {
   const root = {children:new Map()};
@@ -112,6 +146,7 @@ function navigation() {
   const current = live ? box : accounts.find(a => a.key === account);
   $("#name").textContent = current ? current.name.split("@")[0] : "SuperNMailArchiv";
   $("#address").textContent = current?.name || "Alle Konten";
+  showAvatar(current?.name || "");
   const sum = a => a.folders.reduce((s,f) => s + (f[3] || 0),0);
   $("#summary").textContent = live ? "Live · IMAP / SMTP" : count(current ? sum(current) : accounts.reduce((s,a) => s + sum(a),0)) + " archiviert";
   if (live && box.quota) {
