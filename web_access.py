@@ -1,4 +1,5 @@
 """LAN webmail limited to accounts selected on the desktop."""
+import base64
 import hashlib
 import imaplib
 import ipaddress
@@ -26,6 +27,22 @@ NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 PAGE = 40
+
+
+def inline_images(message):
+    """Resolve MIME Content-IDs without exposing attachments through public URLs."""
+    images = {}
+    remaining = 15 * 1024 * 1024
+    for part in message.walk():
+        cid = str(part.get("Content-ID", "")).strip().strip("<>").lower()
+        mime = part.get_content_type()
+        if not cid or mime not in {"image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"}:
+            continue
+        data = part.get_payload(decode=True)
+        if data and len(data) <= remaining:
+            images[cid] = f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+            remaining -= len(data)
+    return images
 
 if getattr(sys, "frozen", False):
     from _bundled_web import FILES
@@ -100,6 +117,7 @@ class Request(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
+                         "img-src 'self' data: https: http:; "
                          "object-src 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -237,7 +255,8 @@ class Request(BaseHTTPRequestHandler):
         except (LookupError, UnicodeError, ValueError):
             pass
         self.result(dict({k: mail[k] for k in fields}, body=display_text(raw) or mail["body"],
-                         html=html, account=account if online else mail["account"],
+                         html=html, images=inline_images(headers) if html else {},
+                         account=account if online else mail["account"],
                          cc=str(headers.get("Cc", "")), reply=str(headers.get("Reply-To", "")),
                          reference=str(headers.get("Message-ID", "")), bcc=str(headers.get("Bcc", "")),
                          files=[item.name for item in items]))

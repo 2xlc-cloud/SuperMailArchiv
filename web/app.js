@@ -298,18 +298,31 @@ async function openMail(m,row) {
     const body = element("div",mail.body || "(Kein Nachrichtentext)","body");
     reader.append(body);
     if (mail.html) {
+      let allowRemote = false;
+      function showHtml() {
+        loadImages.hidden = true;
+        body.replaceChildren(formatMail(mail.html, mail.images, allowRemote, () => {
+          loadImages.hidden = false;
+        }));
+      }
+      const loadImages = button("Externe Bilder laden",()=>{
+        allowRemote = true;
+        showHtml();
+      });
+      loadImages.title = "Absender können dadurch erfahren, dass du diese Mail geöffnet hast.";
+      loadImages.hidden = true;
       const toggle = button("HTML anzeigen",()=>{
         const formatted = body.classList.toggle("formatted");
-        if (formatted) body.replaceChildren(formatMail(mail.html));
-        else body.textContent = mail.body;
+        if (formatted) showHtml();
+        else { loadImages.hidden = true; body.textContent = mail.body; }
         toggle.textContent = formatted ? "Nur Text":"HTML anzeigen";
       });
-      actions.append(toggle);
+      actions.append(toggle, loadImages);
     }
   } catch (e) { if (id === mailId) reader.textContent = e.message; }
 }
 // Parse in an inert template. Only fresh formatting nodes and text reach the document.
-function formatMail(html) {
+function formatMail(html, images, allowRemote, onBlocked) {
   const template = document.createElement("template");
   template.innerHTML = html;
   const allowed = new Set("p div span em strong i b u s h1 h2 h3 h4 ul li ol table tbody tr th td blockquote pre code br hr a".split(" "));
@@ -317,6 +330,29 @@ function formatMail(html) {
     for (const n of source.childNodes) {
       if (n.nodeType === Node.TEXT_NODE) { parent.append(n.textContent); continue; }
       if (n.nodeType !== Node.ELEMENT_NODE || ["style","script","iframe","object","svg","math"].includes(n.localName)) continue;
+      if (n.localName === "img") {
+        let src = (n.getAttribute("src") || "").trim();
+        const alt = n.getAttribute("alt") || "";
+        if (/^cid:/i.test(src)) {
+          try {
+            const id = decodeURIComponent(src.slice(4)).trim().replace(/^<|>$/g,"").toLowerCase();
+            src = Object.hasOwn(images, id) ? images[id] : "";
+          } catch { src = ""; }
+        }
+        if (src.startsWith("//")) src = "https:" + src;
+        if (/^https?:\/\//i.test(src)) {
+          if (!allowRemote) { onBlocked(); parent.append(alt); continue; }
+        } else if (!/^data:image\/(png|jpeg|gif|webp|avif|bmp);base64,/i.test(src)) {
+          parent.append(alt);
+          continue;
+        }
+        const img = document.createElement("img");
+        img.alt = alt;
+        img.referrerPolicy = "no-referrer";
+        img.src = src;
+        parent.append(img);
+        continue;
+      }
       if (!allowed.has(n.localName)) { copy(parent,n); continue; }
       const clean = document.createElement(n.localName);
       if (n.localName === "a") {
@@ -457,17 +493,9 @@ $("#full").onclick = async ()=>{
   try { if (document.fullscreenElement) await document.exitFullscreen(); else await main.requestFullscreen(); }
   catch { alert("Vollbild ist in diesem Browser nicht verfügbar."); }
 };
-for (const id of ["compact","auto"]) {
-  const n = $("#"+id);
-  let saved = null;
-  try { saved = localStorage.getItem("view."+id); } catch {}
-  n.checked = saved === null ? n.defaultChecked : saved === "true";
-  document.documentElement.classList.toggle(id,n.checked);
-  n.onchange = ()=>{
-    document.documentElement.classList.toggle(id,n.checked);
-    try { localStorage.setItem("view."+id,n.checked); } catch {}
-  };
-}
+const autoOpen = $("#auto");
+autoOpen.checked = preference("auto") === "true";
+autoOpen.onchange = ()=>remember("auto",autoOpen.checked);
 
 // Name, background, message, sidebar, selection, header, profile, accent, light mode
 const themes = [
@@ -501,7 +529,86 @@ function preference(key) {
 function remember(key,value) {
   try { localStorage.setItem("view."+key,value); } catch {}
 }
-for (const [name] of themes) theme.add(new Option(name,name));
+// Pane order, folder width (% of window), list share (% of remaining space), controls, compact rows.
+const layouts = {
+  Petrol:["right",20,38,"normal",false],
+  Mitternacht:["left",18,36,"small",true],
+  Graphit:["bottom",18,45,"small",true],
+  Nordlicht:["mirror",21,40,"normal",false],
+  Nebelblau:["top",22,50,"large",false],
+  Tannenwald:["right",23,44,"large",false],
+  Moos:["bottom",20,55,"normal",false],
+  Aubergine:["left",22,45,"large",false],
+  Lavendel:["top",19,46,"normal",false],
+  Bordeaux:["mirror",18,35,"small",true],
+  Kupfer:["bottom",24,50,"large",true],
+  Espresso:["right",17,34,"small",true],
+  Bernstein:["top",17,42,"small",true],
+  Ozean:["left",19,39,"normal",false],
+  Kobalt:["mirror",24,46,"large",false],
+  Koralle:["top",24,56,"normal",true],
+  Schwarz:["right",25,40,"large",true],
+  Papier:["bottom",21,40,"normal",true],
+  Porzellan:["mirror",19,43,"normal",true],
+  Sand:["left",23,34,"normal",true]
+};
+const layout = $("#layout"), sidebar = $("#sidebar"), split = $("#split");
+const controls = $("#controls"), compact = $("#compact");
+const previews = new Map();
+function layoutValues(name) {
+  const defaults = layouts[name];
+  const read = key => preference(key+"."+name);
+  const number = (key,min,max,index) => {
+    const value = Number(read(key));
+    return Number.isInteger(value) && value >= min && value <= max ? value : defaults[index];
+  };
+  const choice = (select,index) => Array.from(select.options).some(o=>o.value===read(select.id))
+    ? read(select.id) : defaults[index];
+  const dense = read("compact") ?? preference("compact");
+  return [choice(layout,0),number("sidebar",16,29,1),number("split",30,60,2),
+          choice(controls,3),dense === null ? defaults[4] : dense === "true"];
+}
+function setLayout(node,[order,width,share,size,dense]) {
+  node.dataset.layout = order;
+  node.dataset.controls = size;
+  node.classList.toggle("compact",dense);
+  node.style.setProperty("--folders",width+"%");
+  node.style.setProperty("--list",share+"fr");
+  node.style.setProperty("--reading",(100-share)+"fr");
+}
+for (const [name,,paper,side,,top,,accent] of themes) {
+  theme.add(new Option(name,name));
+  const tile = button("",()=>{ theme.value = name; applyTheme(); },"tile");
+  const mini = element("span","","mini");
+  mini.setAttribute("aria-hidden","true");
+  for (const [part,color] of Object.entries({foldersPane:side,toolbar:top,inbox:paper,letter:paper})) {
+    const pane = element("span","",part);
+    pane.style.backgroundColor = "#"+color;
+    mini.append(pane);
+  }
+  mini.style.color = "#"+accent;
+  setLayout(mini,layoutValues(name));
+  tile.append(mini,name);
+  previews.set(name,mini);
+  $("#gallery").append(tile);
+}
+function updateLayout(save) {
+  const values = [layout.value,sidebar.value,split.value,controls.value,compact.checked];
+  setLayout(root,values);
+  setLayout(previews.get(theme.value),values);
+  $("#splitLabel").textContent = ["top","bottom"].includes(layout.value) ? "Listenhöhe" : "Listenbreite";
+  for (const slider of [sidebar,split]) {
+    $('output[for="'+slider.id+'"]').value = slider.value+" %";
+  }
+  if (save) [layout,sidebar,split,controls,compact].forEach((input,i)=>
+    remember(input.id+"."+theme.value,values[i]));
+}
+function loadLayout(values,save=false) {
+  [layout.value,sidebar.value,split.value,controls.value,compact.checked] = values;
+  updateLayout(save);
+}
+for (const input of [layout,sidebar,split,controls,compact]) input.oninput = ()=>updateLayout(true);
+$("#resetLayout").onclick = ()=>loadLayout(layouts[theme.value],true);
 for (const name of fonts) {
   const option = new Option(name,name);
   option.style.fontFamily = fontFamily(name);
@@ -522,6 +629,8 @@ function typography() {
 }
 function applyTheme() {
   const palette = themes[theme.selectedIndex];
+  for (const [name,mini] of previews) mini.parentElement.setAttribute("aria-pressed",String(name===theme.value));
+  loadLayout(layoutValues(theme.value));
   root.classList.toggle("dark",!palette[8]);
   ["bg","paper","side","active","top","profile","accent"].forEach((key,i)=>{
     root.style.setProperty("--"+key,"#"+palette[i+1]);

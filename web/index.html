@@ -72,18 +72,39 @@
     <p id="error" role="alert"></p>
   </form>
 </dialog>
-<dialog id="prefs"><h2>Ansicht</h2>
-  <label for="theme">Design</label>
-  <select id="theme"></select>
+<dialog id="prefs" aria-labelledby="prefsTitle">
+  <div class="line"><h2 id="prefsTitle">Ansicht</h2><button class="primary">Fertig</button></div>
+  <div class="settingsGrid">
+  <div>
+    <label for="theme">Design</label>
+    <select id="theme"></select>
+    <div id="gallery" role="group" aria-label="Designvorschauen"></div>
+  </div>
+  <div>
+  <label for="layout">Anordnung am großen Bildschirm</label>
+  <select id="layout">
+    <option value="right">Lesebereich rechts</option>
+    <option value="left">Lesebereich links neben der Liste</option>
+    <option value="mirror">Ordner rechts · Liste links</option>
+    <option value="bottom">Lesebereich unten</option>
+    <option value="top">Lesebereich oben</option>
+  </select>
+  <label for="sidebar">Ordnerbreite <output for="sidebar"></output></label>
+  <input id="sidebar" type="range" min="16" max="29">
+  <label for="split"><span id="splitLabel">Listenbreite</span> <output for="split"></output></label>
+  <input id="split" type="range" min="30" max="60">
+  <label for="controls">Bedienelemente</label>
+  <select id="controls"><option value="small">Klein</option><option value="normal">Mittel</option><option value="large">Groß</option></select>
+  <label><input id="compact" type="checkbox"> Kompakte Nachrichtenliste</label>
+  <button id="resetLayout">Layout zurücksetzen</button>
   <label for="font">Schriftart</label>
   <select id="font"></select>
   <label for="scale">Schriftgröße · <output id="pixels" for="scale"></output></label>
   <input id="scale" type="range" min="12" max="24" step="1">
   <div id="preview"><b>Neue Nachricht</b><br>So liest sich dein Text im Postfach.</div>
   <button id="resetFont">Schrift zurücksetzen</button>
-  <label><input id="compact" type="checkbox"> Kompakte Nachrichtenliste</label>
-
   <label><input id="auto" type="checkbox"> Erste Archivnachricht automatisch öffnen</label>
-  <button class="primary">Fertig</button>
+  </div>
+  </div>
 </dialog>
 </body></html>

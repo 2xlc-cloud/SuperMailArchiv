@@ -103,6 +103,20 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(self.get("/list")["total"], 22)
         self.assertEqual([a["name"] for a in self.get("/profile")], ["Ben"])
 
+    def test_html_images(self):
+        message = EmailMessage()
+        message.set_content('<img src="cid:Logo@example.org">', subtype="html")
+        message.add_related(b"logo", maintype="image", subtype="png", cid="<Logo@example.org>")
+        message.add_related(b"<svg/>", maintype="image", subtype="svg+xml", cid="<unsafe>")
+        message.add_related(b"attachment", maintype="image", subtype="jpeg")
+        with patch.object(self.server.archive, "shared_mail") as shared:
+            shared.return_value = dict.fromkeys(
+                "sender recipient subject sent folder user size mail_id body account".split(), "")
+            shared.return_value["raw"] = message.as_bytes()
+            mail = self.get("/mail?key=Konto-1:1")
+        self.assertIn("cid:Logo@example.org", mail["html"])
+        self.assertEqual(mail["images"], {"logo@example.org": "data:image/png;base64,bG9nbw=="})
+
     def test_archive(self):
         self.assertEqual(len(self.get("/tree")), 2)
         page = self.get("/list")

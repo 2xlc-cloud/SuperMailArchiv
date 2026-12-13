@@ -26,7 +26,9 @@ Aus dem Quellcode starten:
 
 **Nur für vertrauenswürdige Netze.** Jeder, der die Adresse erreicht, kann ohne Zugangscode die freigegebenen Archive lesen, Anhänge herunterladen und bei hinterlegtem Kennwort das jeweilige Live-Postfach ändern und zum Versand nutzen. HTTP überträgt Daten unverschlüsselt. Auch andere geroutete private Netze können die Adresse gegebenenfalls erreichen. Für Zugriff nur am eigenen PC die Adresse `127.0.0.1` verwenden.
 
-In der Kontenauswahl links zwischen Archiv und Live-Postfach wechseln. Auf kleinen Bildschirmen öffnet ☰ die Ordnerliste. Die Lupe startet die Suche, ↻ lädt den aktuellen Stand. Die Vorschau zeigt Text und auf Wunsch vereinfachtes HTML ohne Bilder und Skripte. Anhänge und Originalmails (.eml) lassen sich herunterladen. Im schreibgeschützten Archiv stehen Filter für Zeitraum, Anhänge und Spamverdacht bereit.
+In der Kontenauswahl links zwischen Archiv und Live-Postfach wechseln. Auf kleinen Bildschirmen öffnet ☰ die Ordnerliste. Die Lupe startet die Suche, ↻ lädt den aktuellen Stand. Die Vorschau zeigt Text und auf Wunsch vereinfachtes HTML ohne Skripte. Eingebettete Rasterbilder erscheinen direkt (für Bilder mit Content-ID bis zu 15 MiB pro Mail). **Externe Bilder laden** gibt Internetbilder nur für die geöffnete Nachricht frei. Dadurch können Absender das Öffnen erkennen. Anhänge und Originalmails (.eml) lassen sich herunterladen. Im schreibgeschützten Archiv stehen Filter für Zeitraum, Anhänge und Spamverdacht bereit.
+
+Unter **Ansicht einstellen** stehen im Web 20 Designs mit Vorschau zur Wahl. Auf großen Bildschirmen kannst du Ordner und Lesebereich umstellen, die Ordnerbreite ändern und die Breite oder Höhe der Nachrichtenliste anpassen. Bis 1000 Pixel Fensterbreite öffnest du die Ordner per Menü, bis 740 Pixel erscheinen Liste und Nachricht einzeln. Größe der Bedienelemente, kompakte Liste und Schrift lassen sich auch dort ändern. Der Browser speichert die Einstellungen je Design. **Layout zurücksetzen** stellt die Aufteilung und Elementgrößen des gewählten Designs wieder her.
 
 ### Live-Postfächer und Versand ab 1.28.0
 
