@@ -454,7 +454,9 @@ $("#full").onclick = async ()=>{
 };
 for (const id of ["compact","dark","auto"]) {
   const n = $("#"+id);
-  try { n.checked = localStorage.getItem("view."+id)==="true"; } catch {}
+  let saved = null;
+  try { saved = localStorage.getItem("view."+id); } catch {}
+  n.checked = saved === null ? n.defaultChecked : saved === "true";
   document.documentElement.classList.toggle(id,n.checked);
   n.onchange = ()=>{
     document.documentElement.classList.toggle(id,n.checked);
