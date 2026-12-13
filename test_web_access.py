@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from contextlib import closing
 from email.message import EmailMessage
 from http.client import HTTPConnection
@@ -45,6 +46,12 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(response.status, status, path)
             body = response.read()
             return json.loads(body) if response.getheader("Content-Type") == "application/json" else body
+
+    def test_web_files_survive_runtime_cleanup(self):
+        with patch("web_access.__file__", r"C:\missing-runtime\web_access.py"):
+            self.assertIn(b'id="login"', self.get("/", auth=False))
+            self.assertIn(b"openMail", self.get("/app.js", auth=False))
+            self.assertIn(b"#login", self.get("/style.css", auth=False))
 
     def test_access(self):
         self.assertFalse(local("8.8.8.8"))

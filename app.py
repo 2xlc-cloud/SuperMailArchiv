@@ -28,7 +28,7 @@ from settings import (INTERVALS, MINIMIZED_ARGUMENT, SPAM_THRESHOLDS, Settings, 
                       migrate_autostart, set_autostart)
 from tray import TrayIcon, signal_running_instance
 import updater
-from web_access import WebAccess
+from web_access import WebAccess, web_self_test
 
 
 DATA = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "MailArchiv"
@@ -831,7 +831,9 @@ class MailArchive(DatabaseTab):
         if not getattr(sys, "frozen", False):  # Started as script (development): run the script again.
             program += f' "{Path(sys.argv[0]).resolve()}"'
         if self.quit():
+            # A restarted one-file EXE must unpack its own runtime after the old one exits.
             subprocess.Popen(f'cmd /c ping -n 3 127.0.0.1 >nul & start "" {program}',
+                             env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"),
                              creationflags=0x08000000)  # No console window.
 
     def change_spam_threshold(self):
@@ -2014,6 +2016,8 @@ def print_version():
 
 
 if __name__ == "__main__":
+    if "--test-web" in sys.argv[1:]:
+        sys.exit(0 if web_self_test() else 1)
     if "--version" in sys.argv[1:]:
         print_version()
         sys.exit(0)

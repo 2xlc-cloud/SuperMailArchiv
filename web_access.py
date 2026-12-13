@@ -4,9 +4,11 @@ import json
 import re
 import secrets
 import socket
+import sys
 import threading
 import tkinter as tk
 import webbrowser
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import ttk, messagebox
@@ -19,6 +21,11 @@ NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.
 ASSETS = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 PAGE = 40
+
+if getattr(sys, "frozen", False):
+    from _bundled_web import FILES
+else:
+    FILES = {name: (Path(__file__).parent / "web" / name).read_bytes() for name, _ in ASSETS.values()}
 
 
 def local(ip):
@@ -93,7 +100,7 @@ class Request(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         if url.path in ASSETS:
             name, mime = ASSETS[url.path]
-            return self.reply(200, (Path(__file__).parent / "web" / name).read_bytes(), mime + "; charset=utf-8")
+            return self.reply(200, FILES[name], mime + "; charset=utf-8")
         if url.path == "/logo.png":
             return self.reply(200, png_logo(64), "image/png")
         if not secrets.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + server.code).encode()):
@@ -144,6 +151,26 @@ class Request(BaseHTTPRequestHandler):
         fields = ("sender", "recipient", "subject", "sent", "folder", "user", "size", "mail_id")
         self.result(dict({k: mail[k] for k in fields}, body=display_text(raw) or mail["body"],
                          files=[item.name for item in items]))
+
+
+def web_self_test():
+    """Exercise the packaged HTTP handler before signing, without accessing any archive."""
+    with Viewer(None, "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        try:
+            for path, marker in (("/", b'id="login"'), ("/app.js", b"openMail"),
+                                 ("/style.css", b"#login"), ("/logo.png", b"PNG")):
+                client = HTTPConnection(*server.server_address, timeout=5)
+                try:
+                    client.request("GET", path)
+                    response = client.getresponse()
+                    if response.status != 200 or marker not in response.read():
+                        return False
+                finally:
+                    client.close()
+            return True
+        finally:
+            server.shutdown()
 
 
 class WebAccess:

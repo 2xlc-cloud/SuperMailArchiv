@@ -1,5 +1,6 @@
 """Build a standalone Windows executable with the version from app_info.py."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,18 +47,22 @@ def main():
     resource.write_text(version_resource(), encoding="utf-8")
     icon = build / f"{APP_NAME}.ico"
     icon.write_bytes(ico_icon())
+    # Store the web client in the Python archive, independent of temporary extracted files.
+    assets = {name: (project / "web" / name).read_bytes() for name in ("index.html", "app.js", "style.css")}
+    (build / "_bundled_web.py").write_text(f"FILES = {assets!r}\n", encoding="utf-8")
     run([
         "--noconfirm", "--clean", "--onefile", "--windowed", "--noupx",
         "--name", APP_NAME, "--version-file", str(resource), "--icon", str(icon),
         "--workpath", str(build / "work"), "--specpath", str(build),
         "--distpath", str(project / "dist"),
+        "--paths", str(build), "--hidden-import", "_bundled_web",
         # HTML view (1.19.0): tkinterweb loads the Tkhtml library and its resource files at run time.
-        "--add-data", f"{project / 'web'};web",
         "--collect-all", "tkinterweb", "--collect-all", "tkinterweb_tkhtml",
         # Pillow uses numpy only if installed; the program does not need it (about 18 MB less, 1.23.0).
         "--exclude-module", "numpy",
         str(project / "app.py"),
     ])
+    subprocess.run([project / "dist" / f"{APP_NAME}.exe", "--test-web"], check=True, timeout=60)
     write_release_files(project / "dist")
 
 
