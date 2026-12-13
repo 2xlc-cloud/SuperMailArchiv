@@ -77,6 +77,34 @@ function choices() {
   selector.value = live ? "live:"+account : account;
   $("#compose").hidden = !profiles.some(a=>a.sender);
 }
+// The server list is ordered by role; put every folder below its real parent.
+function folderTree(folders) {
+  const root = {children:new Map()};
+  folders.forEach((entry,index) => {
+    const [name,sep,role] = entry;
+    const parts = sep ? name.split(sep).filter(Boolean) : [name];
+    let node = root;
+    parts.forEach((part,depth) => {
+      const key = !depth && part.toUpperCase() === "INBOX" ? "INBOX" : part;
+      if (!node.children.has(key)) node.children.set(key,{part:key,children:new Map(),rank:Infinity});
+      node = node.children.get(key);
+    });
+    node.entry = entry;
+    if (role) node.rank = index;
+  });
+  return root;
+}
+function walkFolders(node,visit,depth=0) {
+  const children = [...node.children.values()].sort((a,b)=>
+    a.rank === b.rank ? a.part.localeCompare(b.part,"de") : a.rank - b.rank);
+  for (const child of children) {
+    // Keep the server's name where the translation would repeat a neighbour.
+    const label = folderName(child.part);
+    const repeated = children.filter(c=>folderName(c.part) === label).length > 1;
+    visit(child,repeated ? child.part : label,depth);
+    walkFolders(child,visit,depth+1);
+  }
+}
 function navigation() {
   const nav = $("nav");
   nav.replaceChildren();
@@ -92,14 +120,14 @@ function navigation() {
     meter.max = max; meter.value = used;
     $("#summary").replaceChildren(meter,element("span",Math.round(100*used/max)+" % von "+size(max*1024)+" verwendet"));
   }
-  function add(name,label,role,n,key=account,indent=false) {
+  function add(name,label,role,n,key=account,depth=0) {
     const active = name === folder && key === account;
     const item = button("",() => {
       account = key; folder = name;
       navigation(); loadList();
     },active ? "active":"");
     item.title = name || label;
-    if (indent) item.classList.add("nested");
+    if (depth) item.style.paddingLeft = (12+22*depth)+"px";
     item.append(icon(role),element("span",label,"cut"),element("small",count(n)));
     nav.append(item);
     if (active) $("#scope").textContent = label;
@@ -108,10 +136,18 @@ function navigation() {
   if (!current) {
     for (const a of accounts) add("",a.name,"person",sum(a),a.key);
   } else {
-    for (const [name,sep,role,n,unread] of current.folders) {
-      const nested = sep && name.includes(sep);
-      add(name,folderName(nested ? name.split(sep).at(-1) : name),role,live ? unread || "" : n,account,nested);
-    }
+    walkFolders(folderTree(current.folders),(node,label,depth) => {
+      if (!node.entry) {
+        // A parent that holds no messages itself, or is not archived.
+        const group = element("div","","folderGroup");
+        if (depth) group.style.paddingLeft = (12+22*depth)+"px";
+        group.append(icon("folder"),element("span",label,"cut"));
+        nav.append(group);
+        return;
+      }
+      const [name,,role,n,unread] = node.entry;
+      add(name,label,role,live ? unread || "" : n,account,depth);
+    });
   }
 }
 function resetFilters() {

@@ -104,7 +104,8 @@ main.live .offline,main:not(.live) .online{display:none}
 @media(max-width:540px){#full,#day,#today{display:none}}
 header{grid-row:1}
 main{background:var(--bg)}
-nav .nested{padding-left:34px}
+nav button,.folderGroup{flex-shrink:0}
+.folderGroup{display:flex;align-items:center;gap:12px;padding:8px 14px;color:var(--muted)}
 progress{display:block;width:100%;height:6px;accent-color:var(--top);margin:7px 0}
 #reader .formatted{white-space:normal;padding:0;border:0;margin-inline:calc(-1 * clamp(10px,1.6vw,32px))}
 #reader .formatted iframe{display:block;width:100%;border:0;background:white;color-scheme:light}
