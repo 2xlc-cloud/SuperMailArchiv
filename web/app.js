@@ -236,7 +236,7 @@ async function download(key,name,index) {
     link.download = name.replace(/[<>:"/\\|?*]/g,"_");
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href),60000);
-  } catch (e) { alert(e.message); }
+  } catch (e) { toast(e.message); }
 }
 // Keep the same iframe and message actions when switching modes. Moving the
 // iframe to another container would reload it and request remote images again.
@@ -289,7 +289,7 @@ async function openMail(m,row) {
         try {
           await request("/action",{...args,action,value,target});
           if (id !== mailId) return;
-          if (action === "move") { refresh(); return; }
+          if (action === "move") { toast("Verschoben nach "+folderName(target)+"."); refresh(); return; }
           if (action === "star") {
             m.flagged = value;
             star.textContent = value ? "★ Markiert":"☆ Markieren";
@@ -303,7 +303,7 @@ async function openMail(m,row) {
             row.classList.toggle("unread",m.unread);
             seen.textContent = m.unread ? "Als gelesen":"Als ungelesen";
           }
-        } catch (e) { alert(e.message); }
+        } catch (e) { toast(e.message); }
       }
       const star = button(m.flagged ? "★ Markiert":"☆ Markieren",()=>change("star",!m.flagged));
       const seen = button(m.unread ? "Als gelesen":"Als ungelesen",()=>change("seen",m.unread));
@@ -313,14 +313,12 @@ async function openMail(m,row) {
         move.add(new Option("Verschieben …",""));
         for (const [name] of box.folders) if (name !== folder) move.add(new Option(folderName(name),name));
         move.onchange = () => {
-          if (move.value && confirm("Nachricht nach „"+move.value+"“ verschieben?")) change("move",true,move.value);
+          if (move.value) change("move",true,move.value);
           move.value = "";
         };
         actions.append(move);
         const trash = box.folders.find(f=>f[2]==="trash")?.[0];
-        if (trash && trash !== folder) actions.append(button("Papierkorb",()=>{
-          if (confirm("Nachricht in den Papierkorb verschieben?")) change("move",true,trash);
-        }));
+        if (trash && trash !== folder) actions.append(button("Papierkorb",()=>change("move",true,trash)));
       }
       if (m.unread) change("seen",true);
     }
@@ -561,15 +559,20 @@ function closeEditor() {
 }
 function discard() {
   if (busy) return;
-  if (!dirty || confirm("Nachricht verwerfen?")) closeEditor();
+  if (!dirty) return closeEditor();
+  // The form keeps its content until the next message is started.
+  editor.close();
+  toast("Nachricht verworfen.","Wiederherstellen",()=>openEditor());
 }
 function compose(mail,mode,args) {
   if (editor.open) {
     openEditor();
-    if (busy || (!mail && mode === undefined) || dirty && !confirm("Die angefangene Nachricht verwerfen?")) return;
+    if (busy || !mail) return;
+    if (dirty) return toast("Erst die angefangene Nachricht senden oder schließen.");
     closeEditor();
   }
   form.reset();
+  $("#toast").hidePopover();
   attachments = []; renderAttachments();
   $("#error").textContent = reference = "";
   for (const field of Object.values(recipients)) field.set("");
@@ -638,14 +641,20 @@ function encode(file) {
   });
 }
 let toastTimer = 0;
-function toast(message) {
+// A popover lies above open dialogs, such as the maximized message.
+function toast(message,label,action) {
+  const box = $("#toast"), extra = $("#toastAction");
+  box.hidePopover();
   $("#toast span").textContent = message;
-  $("#toast").hidden = false;
+  extra.hidden = !action;
+  extra.textContent = label || "";
+  extra.onclick = () => { box.hidePopover(); action(); };
+  box.showPopover();
   clearTimeout(toastTimer);
   // Warnings about rejected recipients or a missing copy stay until closed.
-  if (!/Abgewiesen|nicht/.test(message)) toastTimer = setTimeout(()=>$("#toast").hidden = true,6000);
+  if (!/Abgewiesen|nicht/.test(message)) toastTimer = setTimeout(()=>box.hidePopover(),action ? 15000:6000);
 }
-$("#toast button").onclick = ()=>$("#toast").hidden = true;
+$("#toastClose").onclick = ()=>$("#toast").hidePopover();
 async function submit(action) {
   if (busy) return;
   if (editor.classList.contains("minimized")) openEditor();
@@ -662,7 +671,6 @@ async function submit(action) {
       $("#error").textContent = invalid.length ? "Bitte Adresse prüfen: "+invalid.join(", ") : "Mindestens eine Empfängeradresse eingeben.";
       $("#to").focus(); return;
     }
-    if (!confirm((data.subject.trim() ? "":"Ohne Betreff. ")+"Jetzt senden an "+to+"?")) return;
   }
   lock(true);
   $("#error").textContent = action==="send" ? "Wird gesendet …":"Speichern …";
@@ -711,7 +719,6 @@ editor.onpaste = e=>{
 };
 for (const id of ["subject","body"]) $("#"+id).oninput = ()=>{ changed(); updateEditor(); };
 $("#subject").onkeydown = e=>{ if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); $("#body").focus(); } };
-window.addEventListener("beforeunload",e=>{ if (editor.open && dirty) e.preventDefault(); });
 $("#compose").onclick = ()=>compose();
 form.onsubmit = e=>{ e.preventDefault(); submit("send"); };
 $("#draft").onclick = ()=>submit("draft");
@@ -753,7 +760,7 @@ $("#settings").onclick = ()=>$("#prefs").showModal();
 $("#prefs .primary").onclick = ()=>$("#prefs").close();
 $("#full").onclick = async ()=>{
   try { if (document.fullscreenElement) await document.exitFullscreen(); else await main.requestFullscreen(); }
-  catch { alert("Vollbild ist in diesem Browser nicht verfügbar."); }
+  catch { toast("Vollbild ist in diesem Browser nicht verfügbar."); }
 };
 for (const id of ["auto","showHtml","remoteImages"]) {
   const input = $("#"+id);
