@@ -10,7 +10,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
-from archive import _connect_imap, mailbox_argument, parse_folder_list, safe_parse_mail
+from archive import LIST_LINE, _connect_imap, mailbox_argument, parse_folder_list, safe_parse_mail
 
 
 class MailError(Exception):
@@ -48,6 +48,21 @@ def selected_uid(client, folder, key, write=False):
 
 def folders(client):
     return parse_folder_list(checked(client.list()))
+
+
+def special_folder(client, role):
+    """The folder for sent copies or drafts: the one the server marks, else the one highest in the tree."""
+    data = checked(client.list())
+    flag = {"sent": rb"\sent", "drafts": rb"\drafts"}[role]
+    marked = []
+    for item in data:
+        match = LIST_LINE.match(item[0] if isinstance(item, tuple) else item or b"")
+        if match and flag in match["flags"].lower().split():
+            marked.append(item)
+    # Alphabetical order alone would prefer e.g. "Alt/Gesendet" over "Sent".
+    candidates = [f for f in parse_folder_list(marked) if f[2] == role] or [
+        f for f in parse_folder_list(data) if f[2] == role]
+    return min(candidates, key=lambda f: f[0].count(f[1]) if f[1] else 0)[0] if candidates else None
 
 
 def quota(client):
@@ -197,7 +212,7 @@ class Mailbox:
 
     def save_copy(self, raw, role):
         with self.connect() as client:
-            target = next((name for name, _, kind, _ in folders(client) if kind == role), None)
+            target = special_folder(client, role)
             if not target:
                 raise MailError("Passender IMAP-Ordner fehlt.")
             flags = r"(\Draft \Seen)" if role == "drafts" else r"(\Seen)"

@@ -118,6 +118,18 @@ class LiveTests(unittest.TestCase):
         self.client.append.assert_called_once_with('"Sent"', r"(\Seen)", None, raw)
 
     @patch("webmail.smtplib.SMTP")
+    def test_sent_copy_folder(self, smtp):
+        for folders, target in (
+                # Without flags the top folder wins, also if another one sorts first.
+                ([b'() "/" "old/Gesendet"', b'() "/" Sent'], '"Sent"'),
+                # The server's mark wins over the position in the tree.
+                ([b'() "/" Sent', b'(\\Sent) "/" "INBOX/Gesendet"'], '"INBOX/Gesendet"')):
+            self.client.list.return_value = "OK", folders
+            self.client.append.reset_mock()
+            self.post(DATA)
+            self.assertEqual(self.client.append.call_args.args[0], target)
+
+    @patch("webmail.smtplib.SMTP")
     def test_draft(self, smtp):
         self.post(dict(DATA, action="draft"))
         self.assertEqual(self.client.append.call_args.args[0], '"Drafts"')
