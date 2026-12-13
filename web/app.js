@@ -207,7 +207,7 @@ async function loadList(start=0) {
       const top = element("span","","line"), bottom = element("span","","line");
       top.append(element("span",(m.flagged ? "★ ":"") + (from || "Unbekannt").replace(/\s*<[^>]+>$/,"").replace(/^"|"$/g,"") || from,"cut"),element("time",date(m.sent)));
       bottom.append(element("span",(m.has_attachments ? "📎 ":"") + (m.subject || "(Ohne Betreff)"),"cut"),element("small",size(m.size)));
-      detail.append(top,bottom); row.append(icon("person"),detail); rows.append(row);
+      detail.append(top,bottom); row.append(detail); rows.append(row);
     }
     const n = data.rows.length;
     if (!n) rows.append(element("p","Keine Nachrichten gefunden","empty"));

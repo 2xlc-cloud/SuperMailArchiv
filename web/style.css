@@ -50,10 +50,8 @@ section{background:var(--paper);border-right:1px solid var(--line)}
 #filters label{font-size:14px}
 footer{padding:6px 12px;border-top:1px solid var(--line)}
 #rows{flex:1}
-.row{padding:12px 16px;gap:14px;border-bottom:1px solid var(--line);font-size:14px}
-.row>svg{width:33px;height:33px;color:#acb0b0}
+.row{padding:12px 16px;border-bottom:1px solid var(--line);font-size:14px}
 .compact .row{padding:6px 12px}
-.compact .row>svg{display:none}
 .row.active{background:var(--active);box-shadow:inset 3px 0 var(--top)}
 .line{justify-content:space-between;line-height:1.5}
 .line:first-child{font-size:15px}
