@@ -521,11 +521,11 @@ class MailArchive(DatabaseTab):
     def double_click_mail(self, event):
         # Double-clicks on the column headings sort; only a row opens the mail.
         if self.table.identify_region(event.x, event.y) in ("cell", "tree") and self.table.identify_row(event.y):
-            self.open_mail_window()
+            self.open_mail_window(maximized=True)
             return "break"
         return None
 
-    def open_mail_window(self):
+    def open_mail_window(self, maximized=False):
         """Show the selected mail in its own window; a mail that is already open is brought to the front."""
         selected = self.table.selection()
         if not selected:
@@ -534,6 +534,8 @@ class MailArchive(DatabaseTab):
         window = self.mail_windows.get(mail_id)
         if window is not None and window.winfo_exists():
             window.deiconify()
+            if maximized:
+                window.state("zoomed")
             window.lift()
             window.focus_force()
             return
@@ -543,6 +545,8 @@ class MailArchive(DatabaseTab):
             messagebox.showerror("Mail öffnen", str(error), parent=self.root)
             return
         self.mail_windows[mail_id] = window
+        if maximized:
+            window.state("zoomed")
         window.bind("<Destroy>", lambda event, key=mail_id: self.mail_windows.pop(key, None)
                     if event.widget is self.mail_windows.get(key) else None)
 
@@ -2018,6 +2022,23 @@ def print_version():
 
 
 if __name__ == "__main__":
+    if "--test-update-imports" in sys.argv[1:] and getattr(sys, "frozen", False):
+        # Build-only probe. No archive, settings, or running instance is touched.
+        Path("ready").touch(exist_ok=False)
+        for _ in range(300):
+            if Path("replaced").exists():
+                break
+            time.sleep(0.05)
+        else:
+            sys.exit(1)
+        try:
+            import tkinterweb
+            import traceback
+            from email.mime.text import MIMEText
+            MIMEText("Update").as_bytes()
+        except Exception:
+            sys.exit(1)
+        sys.exit(0)
     if "--test-web" in sys.argv[1:]:
         sys.exit(0 if web_self_test() else 1)
     if "--version" in sys.argv[1:]:

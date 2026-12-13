@@ -127,6 +127,7 @@ function switchMode(value) {
   resetFilters(); refresh();
 }
 async function refresh() {
+  closeMailDialog();
   const id = ++treeId;
   ++mailId; ++listId;
   main.classList.toggle("live",live);
@@ -185,6 +186,7 @@ function filters() {
   return options;
 }
 async function loadList(start=0) {
+  closeMailDialog();
   const id = ++listId;
   ++mailId;
   main.classList.remove("folders","reading");
@@ -200,7 +202,11 @@ async function loadList(start=0) {
     $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
     const role = box.folders?.find(f=>f[0]===folder)?.[2];
     for (const m of data.rows) {
-      const row = button("",() => openMail(m,row),"row");
+      const row = button("",event => {
+        if (event.detail < 2) openMail(m,row);
+      },"row");
+      row.ondblclick = maximizeMail;
+      row.title = "Doppelklick zum maximierten Öffnen";
       row.classList.toggle("unread",!!m.unread);
       const detail = element("span","","details");
       const from = live && ["sent","drafts"].includes(role) ? m.recipient : m.sender;
@@ -229,6 +235,25 @@ async function download(key,name,index) {
     setTimeout(() => URL.revokeObjectURL(link.href),60000);
   } catch (e) { alert(e.message); }
 }
+// Keep the same iframe and message actions when switching modes. Moving the
+// iframe to another container would reload it and request remote images again.
+const mailDialog = $("#mailDialog");
+function maximizeMail() {
+  if (mailDialog.matches(":modal")) return;
+  mailDialog.close();
+  mailDialog.showModal();
+  mailDialog.scrollTop = 0;
+}
+function closeMailDialog() {
+  if (!mailDialog.matches(":modal")) return;
+  mailDialog.close();
+  mailDialog.open = true;
+}
+$("#closeMail").onclick = closeMailDialog;
+mailDialog.oncancel = event => {
+  event.preventDefault();
+  closeMailDialog();
+};
 async function openMail(m,row) {
   const id = ++mailId;
   $(".row.active")?.classList.remove("active");
@@ -244,8 +269,11 @@ async function openMail(m,row) {
     reader.replaceChildren(element("h2",mail.subject || "(Ohne Betreff)"),
       element("b",mail.sender),element("p","An "+mail.recipient));
     if (mail.cc) reader.append(element("p","Cc "+mail.cc));
+    const status = mail.archived === true ? "✓ Archiviert" :
+      mail.archived === false ? "Nicht archiviert" : "Archivstatus unbekannt";
     reader.append(element("p",date(mail.sent,true)+" · "+size(mail.size)),
-      element("small",mail.user+" / "+folderName(mail.folder)),actions);
+      element("small",mail.user+" / "+folderName(mail.folder)),
+      element("span",status,"archiveStatus"),actions);
     if (profiles.some(a=>a.sender)) {
       for (const [label,mode] of [["Antworten","reply"],["Allen antworten","all"],["Weiterleiten","forward"]]) {
         actions.append(button(label,()=>compose(mail,mode,args)));
@@ -293,7 +321,8 @@ async function openMail(m,row) {
       }
       if (m.unread) change("seen",true);
     }
-    actions.append(button("Drucken",()=>window.print()),button("↓ Original (.eml)",()=>download(m.key,m.key+".eml")));
+    actions.append(button("Maximieren",maximizeMail,"maximizeMail"),
+      button("Drucken",()=>window.print()),button("↓ Original (.eml)",()=>download(m.key,m.key+".eml")));
     mail.files.forEach((name,i)=>reader.append(button("↓ "+name,()=>download(m.key,name,i))));
     const body = element("div",mail.body || "(Kein Nachrichtentext)","body");
     reader.append(body);

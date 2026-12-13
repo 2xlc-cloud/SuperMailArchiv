@@ -32,6 +32,10 @@ HTML-Mails öffnen sich standardmäßig mit eingebetteten und externen Bildern. 
 
 Unter **Ansicht einstellen** stehen im Web 20 Designs mit Vorschau zur Wahl. Auf großen Bildschirmen kannst du Ordner und Lesebereich umstellen, die Ordnerbreite ändern und die Breite oder Höhe der Nachrichtenliste anpassen. Bis 1000 Pixel Fensterbreite öffnest du die Ordner per Menü, bis 740 Pixel erscheinen Liste und Nachricht einzeln. Größe der Bedienelemente, kompakte Liste und Schrift lassen sich auch dort ändern. Der Browser speichert die Einstellungen je Design. **Layout zurücksetzen** stellt die Aufteilung und Elementgrößen des gewählten Designs wieder her.
 
+Ein Klick auf eine Nachricht zeigt die Vorschau. Ein Doppelklick öffnet sie im maximierten Dialog, in der Desktop-App im maximierten Nachrichtenfenster. Im Web funktioniert das auch über **Maximieren**. Mit **Esc** geht es zurück zur Vorschau.
+
+Die Web-Detailansicht zeigt neben dem Ordner den Archivstatus beim Öffnen. Bei Live-Mails prüft die App Konto, Ordner, UIDVALIDITY und UID wie beim Archivieren. Nach einem Verschieben kann die Kopie im früheren Ordner archiviert sein, während die Nachricht im neuen Ordner noch als „Nicht archiviert“ erscheint. Bei einem Lesefehler steht dort „Archivstatus unbekannt“.
+
 ### Live-Postfächer und Versand ab 1.28.0
 
 Der Webclient nutzt die in der Desktop-App gespeicherten IMAP-Zugangsdaten. Für den Versand verwendet er zunächst denselben Server, Benutzernamen und dasselbe Kennwort sowie Port 587 mit STARTTLS. Bei abweichenden Angaben unter **SMTP …** beim jeweiligen Konto Server, Absenderadresse, Benutzername und bei Bedarf ein eigenes Kennwort anpassen. Port 465 verwendet direkt TLS. Ein leeres SMTP-Passwort übernimmt das IMAP-Passwort. Serveradresse vor dem Versand prüfen. Die Freigaben und abweichenden SMTP-Daten bleiben mit Windows-DPAPI in `webzugriff.dat` im Einstellungsordner geschützt. Der Browser erhält keine Serverkennwörter.
@@ -148,6 +152,8 @@ python build_exe.py
 ~~~
 
 Der Build erzeugt die Datei **dist/SuperNMailArchiv.exe** und dieselbe Datei noch einmal als **dist/SuperMailBackup.exe** (alter Name, siehe unten). Die Architektur der EXE entspricht der verwendeten Python-Installation. Daneben entstehen **dist/SHA256SUMS.txt** und, wenn der Signaturschlüssel vorhanden ist, **dist/SHA256SUMS.txt.sig**.
+
+Ab 1.30.3 entpackt die EXE ihre Python-Module beim Start in ein eigenes temporäres Verzeichnis. Beim Update oder Zurücksetzen kann der laufende Prozess so weiterhin seine eigenen Module laden. Der Build prüft das vor der Signierung an einer laufenden Kopie. Bei älteren Versionen kann beim Wechsel noch einmal ein Dekomprimierungsfehler auftreten. Um ihn zu vermeiden, die alte App auch im Infobereich beenden und die neue EXE bei geschlossener App einspielen.
 
 ### Release veröffentlichen
 

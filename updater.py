@@ -195,7 +195,8 @@ def verify_signature(sums, signature_text, keys=None):
 
 
 def _default_smoke_test(path, version):
-    result = subprocess.run([path, "--version"], capture_output=True, timeout=60, creationflags=0x08000000)
+    result = subprocess.run([path, "--version"], capture_output=True, timeout=60, creationflags=0x08000000,
+                            env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
     output = (result.stdout or b"").decode("utf-8", "replace")
     if result.returncode != 0 or version not in output:
         raise UpdateError(f"Das heruntergeladene Programm meldet nicht die erwartete Version {version}: "

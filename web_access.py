@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import socket
+import sqlite3
 import sys
 import threading
 import tkinter as tk
@@ -241,7 +242,12 @@ class Request(BaseHTTPRequestHandler):
                 raise ValueError
             item = items[index]
             return self.reply(200, item.read(), "application/octet-stream", item.name)
+        archived = True
         if online:
+            try:
+                archived = archive.is_archived(account, args["folder"], key)
+            except (sqlite3.Error, OSError):
+                archived = None  # Keep live mail readable if the archive is unavailable.
             sender, recipient, subject, sent, body = safe_parse_mail(raw, 0)
             mail = dict(sender=sender, recipient=recipient, subject=subject, sent=sent, body=body,
                         user=live.sender, size=len(raw), folder=args["folder"], mail_id=key)
@@ -255,7 +261,7 @@ class Request(BaseHTTPRequestHandler):
         except (LookupError, UnicodeError, ValueError):
             pass
         self.result(dict({k: mail[k] for k in fields}, body=display_text(raw) or mail["body"],
-                         html=html, images=inline_images(headers) if html else {},
+                         html=html, archived=archived, images=inline_images(headers) if html else {},
                          account=account if online else mail["account"],
                          cc=str(headers.get("Cc", "")), reply=str(headers.get("Reply-To", "")),
                          reference=str(headers.get("Message-ID", "")), bcc=str(headers.get("Bcc", "")),

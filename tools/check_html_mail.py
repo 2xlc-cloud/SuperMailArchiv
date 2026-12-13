@@ -29,17 +29,39 @@ window.addEventListener("load",()=>{
       && !doc.querySelector("script,input,form,iframe,[onload]") && !document.querySelector(".banner")
       && doc.documentElement.scrollWidth<=frame.clientWidth && frame.clientWidth>200;
     if (!ok) { document.title="HTML-FAIL"; return; }
-    request=async()=>({html:sample.replaceAll("/pixel","/image"),images,body:"Text",files:[],sent:1,size:10,folder:"INBOX"});
+    let reads=0;
+    request=async path=>{
+      if(path==="/list") return {total:1,rows:[{key:"test",sent:1,size:10,subject:"Test"}]};
+      reads++;
+      return {html:sample.replaceAll("/pixel","/image"),images,body:"Text",files:[],sent:1,size:10,folder:"INBOX",
+        archived:[true,false,null][reads-1]};
+    };
     const open=()=>openMail({key:"test"},document.createElement("button"));
-    open().then(()=>setTimeout(async()=>{
+    loadList().then(()=>{
+      const row=$(".row");
+      row.click();
+      row.dispatchEvent(new MouseEvent("click",{detail:2}));
+      row.dispatchEvent(new MouseEvent("dblclick",{detail:2}));
+    }).then(()=>setTimeout(async()=>{
       const current=()=>reader.querySelector("iframe");
       if (current()?.contentDocument.images[1]?.naturalWidth!==1) return;
+      const before=current().contentDocument;
+      if (!$(".archiveStatus").textContent.includes("Archiviert")) return;
+      if (reads!==1 || !mailDialog.matches(":modal") || mailDialog.offsetWidth!==innerWidth ||
+          mailDialog.offsetHeight!==innerHeight) return;
+      $("#closeMail").click();
+      if (!mailDialog.open || mailDialog.matches(":modal") || current().contentDocument!==before) return;
+      $(".maximizeMail").click();
+      mailDialog.dispatchEvent(new Event("cancel",{cancelable:true}));
+      if (!mailDialog.open || mailDialog.matches(":modal")) return;
       $("#remoteImages").click();
       await open();
+      if ($(".archiveStatus").textContent!=="Nicht archiviert") return;
       setTimeout(async()=>{
         if (current()?.contentDocument.images.length!==1) return;
         $("#showHtml").click();
         await open();
+        if ($(".archiveStatus").textContent!=="Archivstatus unbekannt") return;
         if (!current() && reader.querySelector(".body").textContent==="Text") document.title="HTML-PASS";
         $("#showHtml").click();
         $("#remoteImages").click();

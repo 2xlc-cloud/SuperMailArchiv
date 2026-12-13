@@ -1,7 +1,10 @@
 """Build a standalone Windows executable with the version from app_info.py."""
 
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 from app_info import APP_NAME, VERSION, VERSION_TEXT
@@ -47,11 +50,14 @@ def main():
     resource.write_text(version_resource(), encoding="utf-8")
     icon = build / f"{APP_NAME}.ico"
     icon.write_bytes(ico_icon())
-    # Store the web client in the Python archive, independent of temporary extracted files.
+    # Bundle the web client as a module, independent of the source directory.
     assets = {name: (project / "web" / name).read_bytes() for name in ("index.html", "app.js", "style.css")}
     (build / "_bundled_web.py").write_text(f"FILES = {assets!r}\n", encoding="utf-8")
     run([
         "--noconfirm", "--clean", "--onefile", "--windowed", "--noupx",
+        # Extract modules at startup. Otherwise late imports reopen the EXE by
+        # name using stale PYZ offsets after an in-place update or rollback.
+        "--debug=noarchive",
         "--name", APP_NAME, "--version-file", str(resource), "--icon", str(icon),
         "--workpath", str(build / "work"), "--specpath", str(build),
         "--distpath", str(project / "dist"),
@@ -62,15 +68,35 @@ def main():
         "--exclude-module", "numpy",
         str(project / "app.py"),
     ])
-    subprocess.run([project / "dist" / f"{APP_NAME}.exe", "--test-web"], check=True, timeout=60)
+    exe = project / "dist" / f"{APP_NAME}.exe"
+    subprocess.run([exe, "--test-web"], check=True, timeout=60)
+    check_update_imports(exe)
     write_release_files(project / "dist")
+
+
+def check_update_imports(exe):
+    """Replace only a disposable copy while its process is waiting to import modules."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / exe.name
+        shutil.copyfile(exe, copy)
+        with subprocess.Popen([copy, "--test-update-imports"], cwd=folder) as child:
+            deadline = time.monotonic() + 45
+            while not (Path(folder) / "ready").exists():
+                if child.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("Update-Selbsttest konnte nicht starten.")
+                time.sleep(0.05)
+            copy.rename(copy.with_suffix(".exe.old"))
+            # No valid module data at the old offsets, as in a different build.
+            copy.write_bytes(b"Replacement")
+            (Path(folder) / "replaced").touch()
+            if child.wait(timeout=45):
+                raise RuntimeError("Modulimport nach EXE-Austausch fehlgeschlagen.")
+    print("Update-Selbsttest erfolgreich")
 
 
 def write_release_files(dist):
     """SHA256SUMS.txt (and its signature, if the signing key exists) for a GitHub release; see README."""
     import hashlib
-
-    import shutil
 
     from app_info import LEGACY_NAME
 

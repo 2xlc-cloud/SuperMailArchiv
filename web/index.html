@@ -54,7 +54,13 @@
     <div id="rows"></div>
     <footer><button id="prev">‹ Zurück</button><span id="range"></span><button id="next">Weiter ›</button></footer>
   </section>
-  <article><button id="back">‹ Nachrichten</button><div id="reader"></div></article>
+  <article>
+    <button id="back">‹ Nachrichten</button>
+    <dialog id="mailDialog" open aria-label="Nachricht">
+      <div id="mailDialogBar"><b>Nachricht</b><button id="closeMail" autofocus>Schließen ✕</button></div>
+      <div id="reader"></div>
+    </dialog>
+  </article>
 </main>
 <dialog id="editor">
   <form id="message">

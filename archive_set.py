@@ -215,6 +215,15 @@ class ArchiveSet:
         return [dict(item[4], key=self.mail_key(sources[item[2]][0], item[3]))
                 for item in islice(merged, offset, offset + limit)]
 
+    def is_archived(self, account_key, folder, live_key):
+        """Use the same IMAP identity as the sync process, scoped to this account."""
+        path, account_id = self.account_place(account_key)
+        validity, uid = map(int, live_key.split(":"))
+        with closing(store.connect(path, readonly=True)) as db:
+            return db.execute("""SELECT 1 FROM mails
+                WHERE account_id=? AND folder=? AND validity=? AND uid=?""",
+                (account_id, folder, validity, uid)).fetchone() is not None
+
     def shared_mail(self, mail_key, allowed_keys):
         """Check ownership and read the complete archived message in one SQLite statement."""
         path, mail_id = self.mail_place(mail_key)

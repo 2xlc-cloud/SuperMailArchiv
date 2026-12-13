@@ -60,9 +60,16 @@ footer{padding:6px 12px;border-top:1px solid var(--line)}
 .cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 article{overflow-wrap:anywhere}
 article:has(h2){background:var(--paper)}
+#mailDialog{position:static;width:100%;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;box-shadow:none;background:transparent;overflow:visible}
+#mailDialogBar,#mailDialog:modal .maximizeMail{display:none}
+@media screen{
+  #mailDialog:modal{position:fixed;inset:0;height:100dvh;background:var(--paper);overflow:auto;overscroll-behavior:contain}
+  #mailDialog:modal #mailDialogBar{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1;background:var(--top);color:white;padding:5px 16px}
+}
 #reader{padding:clamp(18px,2.4vw,48px)}
 h2{font-size:1.467rem;margin:0 0 20px}
 #reader p{margin:6px 0;color:var(--muted)}
+.archiveStatus{display:inline-block;margin:4px 0 0 10px;padding:4px 9px;border-radius:6px;background:var(--active);color:var(--accent);font-size:.9rem;font-weight:600}
 #reader button{color:var(--accent);margin:10px 4px 0 0;font-size:0.933rem;max-width:100%;overflow-wrap:anywhere;background:var(--active);border-radius:4px}
 .body{border-top:1px solid var(--line);padding-top:22px;margin-top:22px;white-space:pre-wrap;line-height:1.65}
 .actions{flex-wrap:wrap;gap:2px}

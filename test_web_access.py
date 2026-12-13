@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import threading
 import tkinter as tk
@@ -117,6 +118,20 @@ class ViewerTests(unittest.TestCase):
         self.assertIn("cid:Logo@example.org", mail["html"])
         self.assertEqual(mail["images"], {"logo@example.org": "data:image/png;base64,bG9nbw=="})
 
+    def test_live_archive_status(self):
+        key = "Konto-1#1"
+        url = "/mail?live=1&account=Konto-1%231&folder=Archiv&key=1:1"
+        with patch("web_access.shared_accounts") as shared:
+            from types import SimpleNamespace
+            box = SimpleNamespace(sender="Anna", raw=lambda folder, uid: self.raw)
+            shared.return_value = ({key: object()}, {key: box})
+            self.assertIs(self.get(url)["archived"], True)
+            self.assertIs(self.get(url.replace("Archiv", "INBOX"))["archived"], False)
+            self.assertIs(self.get(url.replace("1:1", "2:1"))["archived"], False)
+            self.assertIs(self.get(url.replace("1:1", "1:99"))["archived"], False)
+            with patch.object(self.server.archive, "is_archived", side_effect=sqlite3.OperationalError):
+                self.assertIsNone(self.get(url)["archived"])
+
     def test_archive(self):
         self.assertEqual(len(self.get("/tree")), 2)
         page = self.get("/list")
@@ -127,6 +142,7 @@ class ViewerTests(unittest.TestCase):
         rows = self.get("/list?q=Rechnung&account=Konto-1%231&folder=INBOX")["rows"]
         self.assertEqual([r["key"] for r in rows], ["Konto-1:1"])
         mail = self.get("/mail?key=Konto-1:1")
+        self.assertIs(mail["archived"], True)
         self.assertEqual(mail["files"], ["Grüße.txt"])
         self.assertIn("Testtext", mail["body"])
         self.assertEqual(self.get("/eml?key=Konto-1:1"), self.raw)
