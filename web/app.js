@@ -603,9 +603,29 @@ const themes = [
   ["Kobalt","0d1226","171e37","212a48","2c4070","23479a","3259ad","93bbff"],
   ["Koralle","211619","302124","3b292c","523637","763632","89443f","ffafa2"],
   ["Schwarz","000000","080808","111111","242424","151515","222222","ffffff"],
+  ["Indigo","11112a","1a1a3a","232350","33336c","30308a","3d3da0","b9bcff"],
+  ["Polarnacht","0b141c","12202b","192c3a","243f52","1d4660","285872","a6dcff"],
+  ["Tiefsee","03161a","082329","0d3038","144650","09525c","10656f","6ee7ee"],
+  ["Smaragd","061a14","0c2a20","12382b","1a4f3c","0d5c43","147052","6ff0bc"],
+  ["Oliv","1a190f","282618","353220","4a462c","555025","67612f","e4dc86"],
+  ["Schiefer","15191d","20262c","2a323a","3a4550","3b4a58","4a5b6b","c3d5e6"],
+  ["Anthrazit","181a1b","232627","2e3233","3d4344","3c4446","4b5456","a8e0d4"],
+  ["Pflaume","1d0f1a","2d1a28","3b2335","52304a","662650","7b3362","ffb3e2"],
+  ["Kirsche","1f0d10","30171b","3e1f25","582c34","7a1f2e","8f2d3d","ffb0b8"],
+  ["Rost","1f130e","2f1e16","3e281d","583728","7a331c","8c4127","ffb59a"],
+  ["Karamell","1d160d","2c2215","3a2d1c","524027","6b4a17","7d5a22","ffcf87"],
+  ["Flieder","1b1621","29222f","372e3f","4b3f57","5a456e","6b5482","e0c8fa"],
+  ["Stahlblau","0f1721","182432","203043","2d435c","2a4f75","376089","a8d0ff"],
+  ["Neon","09090f","12121c","1b1b2a","2a2a42","3a1d6e","48287f","5cffd0"],
   ["Papier","eeeeee","ffffff","e2e2e2","e4efee","396d6d","457676","265e5e",true],
   ["Porzellan","e4ecf7","ffffff","d7e4f6","c4dbfc","234573","315589","204780",true],
-  ["Sand","f2eade","fffcf5","eae0cb","e4d3b2","604834","73583f","654124",true]
+  ["Sand","f2eade","fffcf5","eae0cb","e4d3b2","604834","73583f","654124",true],
+  ["Schnee","eef1f4","ffffff","e4e9ee","dae8f4","2f5d7c","3d6c8c","1f5276",true],
+  ["Minze","e6f3ee","fbfffd","d8ebe3","d0ede2","1f6650","2d735d","175a45",true],
+  ["Rosenblüte","f8ebee","fffbfc","f6e1e6","fddfe7","8a3450","98435f","84294a",true],
+  ["Lindgrün","eef3e2","fdfff8","e3ebd0","deecc2","4a6320","587230","3f5718",true],
+  ["Himmel","e5f1fb","fbfdff","d7e9f9","d1eaff","1d5a8c","2b689a","14507f",true],
+  ["Pfirsich","fbede4","fffaf6","f8e3d5","ffe1cd","8f4422","9c522f","803816",true]
 ];
 const fonts = ["Segoe UI","Arial","Calibri","Verdana","Tahoma","Trebuchet MS","Georgia","Times New Roman","Consolas","Courier New","Systemschrift"];
 const root = document.documentElement;
@@ -616,34 +636,14 @@ function preference(key) {
 function remember(key,value) {
   try { localStorage.setItem("view."+key,value); } catch {}
 }
+// Every design starts with the same arrangement.
 // Pane order, folder width (% of window), list share (% of remaining space), controls, compact rows.
-const layouts = {
-  Petrol:["right",20,38,"normal",false],
-  Mitternacht:["left",18,36,"small",true],
-  Graphit:["bottom",18,45,"small",true],
-  Nordlicht:["mirror",21,40,"normal",false],
-  Nebelblau:["top",22,50,"large",false],
-  Tannenwald:["right",23,44,"large",false],
-  Moos:["bottom",20,55,"normal",false],
-  Aubergine:["left",22,45,"large",false],
-  Lavendel:["top",19,46,"normal",false],
-  Bordeaux:["mirror",18,35,"small",true],
-  Kupfer:["bottom",24,50,"large",true],
-  Espresso:["right",17,34,"small",true],
-  Bernstein:["top",17,42,"small",true],
-  Ozean:["left",19,39,"normal",false],
-  Kobalt:["mirror",24,46,"large",false],
-  Koralle:["top",24,56,"normal",true],
-  Schwarz:["right",25,40,"large",true],
-  Papier:["bottom",21,40,"normal",true],
-  Porzellan:["mirror",19,43,"normal",true],
-  Sand:["left",23,34,"normal",true]
-};
+const defaultLayout = ["right",20,38,"normal",false];
 const layout = $("#layout"), sidebar = $("#sidebar"), split = $("#split");
 const controls = $("#controls"), compact = $("#compact");
 const previews = new Map();
 function layoutValues(name) {
-  const defaults = layouts[name];
+  const defaults = defaultLayout;
   const read = key => preference(key+"."+name);
   const number = (key,min,max,index) => {
     const value = Number(read(key));
@@ -695,7 +695,7 @@ function loadLayout(values,save=false) {
   updateLayout(save);
 }
 for (const input of [layout,sidebar,split,controls,compact]) input.oninput = ()=>updateLayout(true);
-$("#resetLayout").onclick = ()=>loadLayout(layouts[theme.value],true);
+$("#resetLayout").onclick = ()=>loadLayout(defaultLayout,true);
 for (const name of fonts) {
   const option = new Option(name,name);
   option.style.fontFamily = fontFamily(name);
