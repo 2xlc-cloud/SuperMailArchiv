@@ -185,10 +185,11 @@ class ArchiveSet:
         return deleted
 
     def find_mails(self, query, offset=0, limit=100, account_key=None, folder=None, sort="date", descending=True,
-                   sender=None, only_suspicious=False, threshold=5):
+                   sender=None, only_suspicious=False, threshold=5, *, attachments_only=False, since=None,
+                   until=None, counts=None):
         """Like archive.find_mails over all files (or one account); each row gets its mail key as "key"."""
         options = dict(sort=sort, descending=descending, sender=sender, only_suspicious=only_suspicious,
-                       threshold=threshold)
+                       threshold=threshold, attachments_only=attachments_only, since=since, until=until, counts=counts)
         if account_key is not None:
             path, account_id = self.account_place(account_key)
             return [dict(row, key=self.mail_key(path, row["id"]))

@@ -24,7 +24,17 @@ Aus dem Quellcode starten:
 
 **Nur für vertrauenswürdige Netze.** HTTP überträgt Code und Nachrichten unverschlüsselt. Wer den Code hat und den Dienst erreicht, kann alle archivierten Konten lesen und Dateien herunterladen. Die Adressauswahl legt die Netzwerkschnittstelle fest. Auch andere geroutete private Netze können diese Adresse gegebenenfalls erreichen.
 
-Links Konto oder Ordner auswählen, oben suchen und die Treffer sortieren. Auf kleinen Bildschirmen führen **Ordner** und **‹ Nachrichten** zwischen den Ansichten zurück. Die Vorschau zeigt reinen Text ohne externe Bilder. Anhänge und Originalmails (.eml) lassen sich herunterladen. **↻** aktualisiert die Archivansicht. Der IMAP-Abruf und sämtliche Änderungen bleiben in der Desktop-App.
+In der Kontenauswahl links zwischen Archiv und Live-Postfach wechseln. Auf kleinen Bildschirmen öffnet ☰ die Ordnerliste. Die Lupe startet die Suche, ↻ lädt den aktuellen Stand. Die Vorschau zeigt Text und auf Wunsch vereinfachtes HTML ohne Bilder und Skripte. Anhänge und Originalmails (.eml) lassen sich herunterladen. Im schreibgeschützten Archiv stehen Filter für Zeitraum, Anhänge und Spamverdacht bereit.
+
+### Optionales Live-Postfach ab 1.27.0
+
+Vor **Starten** die Option **Live-Postfach mit IMAP und SMTP freigeben** aktivieren. Ein eingerichtetes Konto auswählen, die Absenderadresse prüfen und den SMTP-Server des Anbieters eintragen. Port 465 verwendet direkt TLS, Port 587 erfordert STARTTLS. Das IMAP-Passwort kann leer bleiben, wenn es bereits hinterlegt ist. Ein leeres SMTP-Passwort übernimmt das IMAP-Passwort. Serveradresse vor dem Start sorgfältig prüfen. Die zusätzlichen Angaben gelten für die Sitzung. Der Browser erhält keine Serverpasswörter.
+
+**Jeder mit dem Zugangscode kann bei aktiver Live-Freigabe auch Nachrichten versenden und das ausgewählte Postfach verändern.** Für rein lokale Nutzung 127.0.0.1 wählen. Die Verschlüsselung zu den Mailservern schützt die HTTP-Verbindung zum Browser nicht.
+
+- Die Ordner zeigen ungelesene Nachrichten. Öffnen markiert eine Live-Mail als gelesen. Über die Filter lassen sich ungelesene und markierte Mails finden. Speicherbelegung, erweiterte Sortierung und Verschieben einschließlich Papierkorb hängen von den IMAP-Funktionen QUOTA, SORT und MOVE ab.
+- **Schreiben**, Antworten und Weiterleiten verwenden das freigegebene Konto, auch bei einer Vorlage aus dem Archiv. Empfänger mit Kommas trennen. Anhänge dürfen zusammen bis zu 20 MiB groß sein. Der Anbieter kann kleinere Grenzen setzen. Wenn der Anbieter selbst eine Kopie ablegt, **Kopie in Gesendet speichern** abwählen.
+- **Entwurf speichern** erzeugt eine neue Kopie im IMAP-Entwurfsordner. Vorhandene Entwürfe bleiben erhalten. Nicht gespeicherte Eingaben gehen beim Neuladen verloren. Die Desktop-App archiviert weiterhin nach den dort eingestellten Regeln.
 
 ## Archiv
 

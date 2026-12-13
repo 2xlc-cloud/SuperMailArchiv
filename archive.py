@@ -889,7 +889,8 @@ def fts_query(words):
 
 
 def find_mails(path, query, offset=0, limit=100, account_id=None, folder=None, sort="date", descending=True,
-               sender=None, only_suspicious=False, threshold=5):
+               sender=None, only_suspicious=False, threshold=5, *, attachments_only=False, since=None, until=None,
+               counts=None):
     conditions, params = [], []
     words = search_words(query)
     if words:
@@ -919,6 +920,14 @@ def find_mails(path, query, offset=0, limit=100, account_id=None, folder=None, s
         params.append(sender.casefold())
     if only_suspicious:
         conditions.append(suspicious_sql(threshold))
+    if attachments_only:
+        conditions.append("has_attachments=1")
+    if since is not None:
+        conditions.append("sent>=?")
+        params.append(since)
+    if until is not None:
+        conditions.append("sent<?")
+        params.append(until)
     where = " AND ".join(conditions) or "1"
     direction = "DESC" if descending else "ASC"
     key = SORT_KEYS.get(sort, "sent")
@@ -927,6 +936,8 @@ def find_mails(path, query, offset=0, limit=100, account_id=None, folder=None, s
     # No duplicate "sent" when sorting by date: SQLite would then not use the index for the order.
     order = ", ".join(dict.fromkeys((f"{key} {direction}", f"sent {direction}", f"id {direction}")))
     with closing(connect(path, readonly=True)) as db:
+        if counts is not None:
+            counts.append(db.execute(f"SELECT count(*) FROM mails WHERE {where}", params).fetchone()[0])
         return db.execute(
             f"SELECT id, sender, subject, sent, has_attachments, length(raw) AS size, spam_score, spam_flag, "
             f"dmarc_fail, spam_checked, {key} AS sort_value FROM mails WHERE {where} "

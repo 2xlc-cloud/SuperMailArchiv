@@ -1,171 +1,463 @@
 "use strict";
-const $ = selector => document.querySelector(selector);
+const $ = s => document.querySelector(s);
 const main = $("main"), rows = $("#rows"), reader = $("#reader");
-let token = "", accounts = [], account = "", folder = "", offset = 0, query = "";
-let listId = 0, mailId = 0, treeId = 0;
-
-function element(tag, text, cls = "") {
-  const node = document.createElement(tag);
-  node.className = cls;
-  node.textContent = text;
-  return node;
+let token = "", accounts = [], account = "", folder = "", query = "", offset = 0;
+let live = false, profile = {}, box = {}, reference = "", busy = false;
+let treeId = 0, listId = 0, mailId = 0;
+const mobile = matchMedia("(max-width:740px)");
+const paths = {
+  person:"M12 12a5 5 0 1 0 0-10 5 5 0 1 0 0 10M2 22v-3c0-7 20-7 20 0v3Z",
+  folder:"M2 5h8l2 2h10v13H2Z", inbox:"M2 15l3-11h14l3 11v5H2Zm0 0h6l1 2h6l1-2h6",
+  sent:"M2 3l20 9-20 9 3-9Zm3 9h17", drafts:"M4 3h16v18H4Zm4 5h8M8 12h8M8 16h4",
+  trash:"M3 6h18M6 6l1 15h10l1-15M10 3h4", archive:"M3 4h18v5H3Zm2 5v11h14V9M10 13h4",
+  junk:"M12 3 2 21h20ZM12 10v4m0 3v.1", menu:"M3 5h18M3 12h18M3 19h18",
+  search:"M10 17a7 7 0 1 0 0-14 7 7 0 1 0 0 14m5-2 6 6",
+  refresh:"M20 5v6h-6m6 0a8 8 0 1 0-1 6", filter:"M2 5h20M6 12h12m-8 7h4",
+  full:"M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5",
+  settings:"M3 6h4m4 0h10M3 18h10m4 0h4M7 3v6h4V3Zm6 12v6h4v-6Z",
+  power:"M12 2v10M7 5a9 9 0 1 0 10 0", edit:"M3 21l5-1L21 7l-4-4L4 16ZM14 6l4 4"
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+  const path = document.createElementNS(svg.namespaceURI,"path");
+  svg.setAttribute("viewBox","0 0 24 24");
+  svg.setAttribute("aria-hidden","true");
+  path.setAttribute("d",paths[name] || paths.folder);
+  if (["person","folder"].includes(name)) path.setAttribute("fill","currentColor");
+  svg.append(path);
+  return svg;
 }
-function button(label, action, cls) {
-  const node = element("button", label, cls);
-  node.onclick = action;
-  return node;
+document.querySelectorAll("[data-icon]").forEach(n => {
+  n.prepend(icon(n.dataset.icon));
+  if (n.title) n.setAttribute("aria-label",n.title);
+});
+function calendar() {
+  const now = new Date();
+  $("#today").textContent = ["weekday","month"].map(k => now.toLocaleString("de-DE",{[k]:"long"})).join("\n") + "\n" + now.getFullYear();
+  $("#day").textContent = now.getDate();
 }
-function logout(message = "Abgemeldet") {
+calendar();
+setInterval(calendar,60000);
+function element(tag,text,cls="") {
+  const n = document.createElement(tag);
+  n.className = cls;
+  n.textContent = text;
+  return n;
+}
+function button(label,action,cls) {
+  const n = element("button",label,cls);
+  n.onclick = action;
+  return n;
+}
+function logout(message="Abgemeldet") {
   ++treeId; ++listId; ++mailId;
-  token = account = folder = query = $("#query").value = "";
-  accounts = [];
+  token = account = folder = reference = query = $("#query").value = "";
+  accounts = []; profile = {}; box = {}; live = false;
   main.hidden = true;
   main.className = "";
-  for (const node of [rows, reader, $("nav"), $("#scope")]) node.replaceChildren();
+  $("#editor").close(); $("#message").reset();
+  for (const n of [rows,reader,$("nav"),$("#accounts"),$("#scope"),$("#name"),$("#address"),$("#from")]) n.replaceChildren();
   $("#login").hidden = false;
   $("#notice").textContent = message;
   $("#code").focus();
 }
-async function request(path, params = {}, binary = false) {
-  const response = await fetch(path + "?" + new URLSearchParams(params), {
-    headers: {Authorization: "Bearer " + token}
-  }).catch(() => { throw Error("Keine Verbindung. Ist der Webzugriff aktiv?"); });
+async function request(path,params={},binary=false) {
+  const post = path === "/action";
+  const headers = {Authorization:"Bearer " + token};
+  if (post) headers["Content-Type"] = "application/json";
+  const response = await fetch(post ? path : path + "?" + new URLSearchParams(params), {
+    headers, method:post ? "POST":"GET", body:post ? JSON.stringify(params):undefined
+  }).catch(() => { throw Error("Verbindung unterbrochen. Vor erneutem Versand Postfach prüfen."); });
   if (response.status === 401) {
     logout("Zugangscode ungültig oder abgelaufen.");
     throw Error("Bitte erneut anmelden.");
   }
-  if (!response.ok) throw Error(response.status === 404 ? "Nachricht nicht mehr vorhanden." :
-    response.status === 400 ? "Bitte Suchanfrage prüfen oder kürzen." : "Archiv konnte nicht gelesen werden.");
+  if (!response.ok) throw Error(response.status === 422 ? await response.text() :
+    response.status === 404 ? "Nachricht nicht mehr vorhanden." :
+    response.status === 400 ? "Eingaben prüfen oder Suchanfrage kürzen." :
+    response.status === 413 ? "Anhänge zu groß." : "Anfrage fehlgeschlagen. Verbindung und Postfach prüfen.");
   return binary ? response.blob() : response.json();
 }
-function folderName(name) { return name === "INBOX" ? "Posteingang" : name; }
+const locationArgs = () => ({live:Number(live),account,folder});
+const folderName = name => ({INBOX:"Posteingang",Drafts:"Entwürfe",Sent:"Gesendet",Trash:"Papierkorb",Junk:"Spam",Archive:"Archiv"})[name] || name;
+const count = n => n == null ? "" : n.toLocaleString("de-DE");
 function navigation() {
-  const nav = $("nav");
-  nav.replaceChildren();
-  const total = a => a.folders.reduce((sum, f) => sum + f[3], 0);
-  function add(label, count, key = "", name = "", hint = "") {
-    const item = button("", () => {
+  const nav = $("nav"), selector = $("#accounts");
+  nav.replaceChildren(); selector.replaceChildren();
+  if (profile.sender) selector.add(new Option("Live · " + profile.sender,"live"));
+  selector.add(new Option("Archiv · Alle Konten",""));
+  for (const a of accounts) selector.add(new Option("Archiv · " + a.name,a.key));
+  selector.value = live ? "live" : account;
+  const current = live ? box : accounts.find(a => a.key === account);
+  $("#name").textContent = current ? current.name.split("@")[0] : "SuperNMailArchiv";
+  $("#address").textContent = current?.name || "Alle Konten";
+  const sum = a => a.folders.reduce((s,f) => s + (f[3] || 0),0);
+  $("#summary").textContent = live ? "Live · IMAP / SMTP" : count(current ? sum(current) : accounts.reduce((s,a) => s + sum(a),0)) + " archiviert";
+  if (live && box.quota) {
+    const [used,max] = box.quota;
+    const meter = element("progress","");
+    meter.max = max; meter.value = used;
+    $("#summary").replaceChildren(meter,element("span",Math.round(100*used/max)+" % von "+size(max*1024)+" verwendet"));
+  }
+  function add(name,label,role,n,key=account,indent=false) {
+    const active = name === folder && key === account;
+    const item = button("",() => {
       account = key; folder = name;
-      navigation();
-      loadList();
-    }, name ? "folder" : "account");
-    item.title = hint || label;
-    item.append(element("span", label, "cut"), element("small", count.toLocaleString("de-DE")));
-    if (account === key && folder === name) {
-      item.classList.add("active");
-      $("#scope").textContent = label;
-      $("#scope").title = item.title;
-    }
+      navigation(); loadList();
+    },active ? "active":"");
+    item.title = name || label;
+    if (indent) item.classList.add("nested");
+    item.append(icon(role),element("span",label,"cut"),element("small",count(n)));
     nav.append(item);
+    if (active) $("#scope").textContent = label;
   }
-  add("Alle Nachrichten", accounts.reduce((sum, a) => sum + total(a), 0));
-  for (const a of accounts) {
-    add(a.name, total(a), a.key, "", a.name + " · " + a.host);
-    for (const [name,,,count] of a.folders) add(folderName(name), count, a.key, name);
+  if (!live) add("","Alle Nachrichten","archive",null);
+  if (!current) {
+    for (const a of accounts) add("",a.name,"person",sum(a),a.key);
+  } else {
+    for (const [name,sep,role,n,unread] of current.folders) {
+      const nested = sep && name.includes(sep);
+      add(name,folderName(nested ? name.split(sep).at(-1) : name),role,live ? unread || "" : n,account,nested);
+    }
   }
+}
+function resetFilters() {
+  for (const n of document.querySelectorAll("#filters input")) {
+    if (n.type === "date") n.value = ""; else n.checked = false;
+  }
+}
+function switchMode(value) {
+  live = value === "live";
+  account = live ? "" : value;
+  folder = live ? "INBOX" : "";
+  $("#sort").value = "date";
+  $("#filters").hidden = $("#search").hidden = true;
+  query = $("#query").value = "";
+  resetFilters(); refresh();
 }
 async function refresh() {
   const id = ++treeId;
+  ++mailId; ++listId;
+  main.classList.toggle("live",live);
+  main.classList.remove("reading","folders");
+  reader.replaceChildren(); rows.textContent = "Postfach wird geladen …";
+  $("nav").replaceChildren();
+  $("#scope").textContent = live ? "Live-Postfach":"Archiv";
+  $("#total").textContent = $("#range").textContent = "";
+  $("#prev").disabled = $("#next").disabled = true;
   try {
-    const data = await request("/tree");
+    const data = await request("/tree",{live:Number(live)});
     if (id !== treeId) return;
-    accounts = data;
-    if (!accounts.some(a => a.key === account && (!folder || a.folders.some(f => f[0] === folder)))) {
-      account = folder = "";
+    if (live) {
+      box = data;
+      if (!box.folders.some(f => f[0] === folder)) folder = box.folders[0]?.[0] || "INBOX";
+    } else {
+      accounts = data;
+      if (!accounts.some(a => a.key === account && (!folder || a.folders.some(f => f[0] === folder)))) account = folder = "";
     }
-    $("#login").hidden = true;
-    main.hidden = false;
-    navigation();
-    loadList();
-  } catch (error) {
+    for (const opt of $("#sort").options) opt.disabled = live && !box.sortable && opt.index > 1;
+    $("#sort").options[0].text = live && !box.sortable ? "Eingang ↓":"Datum ↓";
+    $("#sort").options[1].text = live && !box.sortable ? "Eingang ↑":"Datum ↑";
+    navigation(); loadList();
+  } catch (e) {
     if (id === treeId) {
-      if (main.hidden) $("#notice").textContent = error.message;
-      else alert(error.message);
+      rows.replaceChildren(element("p",e.message,"empty"));
+      if (live) rows.append(button("Zum Archiv",() => switchMode("")));
     }
   }
 }
-function date(seconds, full = false) {
-  return new Date(seconds * 1000).toLocaleString("de-DE", {
-    dateStyle: full ? "long" : "short", timeStyle: "short"
-  });
+function date(seconds,full=false) {
+  if (!seconds) return "";
+  const d = new Date(seconds*1000);
+  return d.toLocaleString("de-DE",full ? {dateStyle:"long",timeStyle:"short"} :
+    d.toDateString() === new Date().toDateString() ? {timeStyle:"short"} : {dateStyle:"short"});
 }
-async function loadList(start = 0) {
+function size(bytes) {
+  return bytes >= 1048576 ? (bytes/1048576).toFixed(1)+" MiB" : Math.ceil(bytes/1024)+" KiB";
+}
+function filters() {
+  const options = {};
+  for (const n of document.querySelectorAll("#filters input")) {
+    if (n.type === "date" && n.value) {
+      const d = new Date(n.value+"T00:00:00");
+      if (n.id === "until") d.setDate(d.getDate()+1);
+      options[n.id] = d.getTime()/1000;
+    } else if (n.checked) options[n.id] = 1;
+  }
+  $("#filter").classList.toggle("marked",!!Object.keys(options).length);
+  return options;
+}
+async function loadList(start=0) {
   const id = ++listId;
   ++mailId;
-  main.className = "";
+  main.classList.remove("folders","reading");
   offset = start;
   $("#prev").disabled = $("#next").disabled = true;
-  $("#range").textContent = "";
-  reader.replaceChildren(element("p", "Wähle eine Nachricht aus.", "empty"));
-  rows.replaceChildren(element("p", "Laden …", "empty"));
+  $("#range").textContent = $("#total").textContent = "";
+  reader.replaceChildren();
+  rows.replaceChildren(element("p","Laden …","empty"));
   try {
-    const data = await request("/list", {account, folder, offset, q: query, sort: $("#sort").value});
+    const data = await request("/list",{...locationArgs(),...filters(),offset,q:query,sort:$("#sort").value});
     if (id !== listId) return;
     rows.replaceChildren();
-    for (const mail of data.rows) {
-      const row = button("", () => openMail(mail.key, row), "row");
-      const line = element("span", "", "line");
-      line.append(element("b", mail.sender || "Unbekannt"), element("time", date(mail.sent)));
-      row.append(line, element("span", (mail.has_attachments ? "📎 " : "") + (mail.subject || "(Ohne Betreff)"), "cut"));
-      rows.append(row);
+    $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
+    const role = box.folders?.find(f=>f[0]===folder)?.[2];
+    for (const m of data.rows) {
+      const row = button("",() => openMail(m,row),"row");
+      row.classList.toggle("unread",!!m.unread);
+      const detail = element("span","","details");
+      const from = live && ["sent","drafts"].includes(role) ? m.recipient : m.sender;
+      const top = element("span","","line"), bottom = element("span","","line");
+      top.append(element("span",(m.flagged ? "★ ":"") + (from || "Unbekannt").replace(/\s*<[^>]+>$/,"").replace(/^"|"$/g,"") || from,"cut"),element("time",date(m.sent)));
+      bottom.append(element("span",(m.has_attachments ? "📎 ":"") + (m.subject || "(Ohne Betreff)"),"cut"),element("small",size(m.size)));
+      detail.append(top,bottom); row.append(icon("person"),detail); rows.append(row);
     }
     const n = data.rows.length;
-    if (!n) rows.append(element("p", query ? "Keine Treffer" : "Keine Nachrichten", "empty"));
-    $("#range").textContent = n ? (offset + 1) + " – " + (offset + n) : "";
+    if (!n) rows.append(element("p","Keine Nachrichten gefunden","empty"));
+    $("#range").textContent = n ? (offset+1)+" – "+(offset+n):"";
     $("#next").disabled = !data.more;
-    if (n && !matchMedia("(max-width:740px)").matches) rows.firstChild.click();
-  } catch (error) {
-    if (id === listId) rows.replaceChildren(element("p", error.message, "empty"));
-  } finally {
-    if (id === listId) $("#prev").disabled = !offset;
-  }
+    if (n && !mobile.matches && $("#auto").checked && !live) rows.firstChild.click();
+  } catch (e) {
+    if (id === listId) rows.replaceChildren(element("p",e.message,"empty"));
+  } finally { if (id === listId) $("#prev").disabled = !offset; }
 }
-async function download(key, name, index) {
+
+async function download(key,name,index) {
   try {
-    const blob = await request(index === undefined ? "/eml" : "/file", {key, index}, true);
+    const blob = await request(index === undefined ? "/eml":"/file",{...locationArgs(),key,index},true);
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = name.replace(/[<>:"/\\|?*]/g, "_");
+    link.download = name.replace(/[<>:"/\\|?*]/g,"_");
     link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  } catch (error) { alert(error.message); }
+    setTimeout(() => URL.revokeObjectURL(link.href),60000);
+  } catch (e) { alert(e.message); }
 }
-async function openMail(key, row) {
+async function openMail(m,row) {
   const id = ++mailId;
   $(".row.active")?.classList.remove("active");
   row.classList.add("active");
-  main.className = "reading";
+  main.classList.add("reading");
   $("article").scrollTop = 0;
   reader.textContent = "Laden …";
+  const args = {...locationArgs(),key:m.key};
   try {
-    const mail = await request("/mail", {key});
+    const mail = await request("/mail",args);
     if (id !== mailId) return;
-    reader.replaceChildren(element("h2", mail.subject || "(Ohne Betreff)"),
-      element("b", mail.sender), element("p", "An " + mail.recipient),
-      element("p", date(mail.sent, true) + " · " + Math.ceil(mail.size / 1024) + " KB"),
-      element("small", mail.user + " / " + folderName(mail.folder)), element("br", ""),
-      button("↓ Original (.eml)", () => download(key, key + ".eml")));
-    mail.files.forEach((name, i) => reader.append(button("↓ " + name, () => download(key, name, i))));
-    reader.append(element("div", mail.body || "(Kein Nachrichtentext)", "body"));
-  } catch (error) { if (id === mailId) reader.textContent = error.message; }
+    const actions = element("div","","actions");
+    reader.replaceChildren(element("h2",mail.subject || "(Ohne Betreff)"),
+      element("b",mail.sender),element("p","An "+mail.recipient));
+    if (mail.cc) reader.append(element("p","Cc "+mail.cc));
+    reader.append(element("p",date(mail.sent,true)+" · "+size(mail.size)),
+      element("small",mail.user+" / "+folderName(mail.folder)),actions);
+    if (profile.sender) {
+      for (const [label,mode] of [["Antworten","reply"],["Allen antworten","all"],["Weiterleiten","forward"]]) {
+        actions.append(button(label,()=>compose(mail,mode,args)));
+      }
+    }
+    if (live) {
+      const current = box.folders.find(f=>f[0]===folder);
+      if (current?.[2] === "drafts") actions.prepend(button("Entwurf öffnen",()=>compose(mail,"draft",args)));
+      async function change(action,value,target) {
+        try {
+          await request("/action",{...args,action,value,target});
+          if (id !== mailId) return;
+          if (action === "move") { refresh(); return; }
+          if (action === "star") {
+            m.flagged = value;
+            star.textContent = value ? "★ Markiert":"☆ Markieren";
+            const name = row.querySelector(".cut");
+            name.textContent = (value ? "★ ":"")+name.textContent.replace(/^★ /,"");
+          } else {
+            if (current && current[4] != null && m.unread === value) {
+              current[4] = Math.max(0,current[4]+(value ? -1:1)); navigation();
+            }
+            m.unread = !value;
+            row.classList.toggle("unread",m.unread);
+            seen.textContent = m.unread ? "Als gelesen":"Als ungelesen";
+          }
+        } catch (e) { alert(e.message); }
+      }
+      const star = button(m.flagged ? "★ Markiert":"☆ Markieren",()=>change("star",!m.flagged));
+      const seen = button(m.unread ? "Als gelesen":"Als ungelesen",()=>change("seen",m.unread));
+      actions.append(star,seen);
+      if (box.movable) {
+        const move = element("select","");
+        move.add(new Option("Verschieben …",""));
+        for (const [name] of box.folders) if (name !== folder) move.add(new Option(folderName(name),name));
+        move.onchange = () => {
+          if (move.value && confirm("Nachricht nach „"+move.value+"“ verschieben?")) change("move",true,move.value);
+          move.value = "";
+        };
+        actions.append(move);
+        const trash = box.folders.find(f=>f[2]==="trash")?.[0];
+        if (trash && trash !== folder) actions.append(button("Papierkorb",()=>{
+          if (confirm("Nachricht in den Papierkorb verschieben?")) change("move",true,trash);
+        }));
+      }
+      if (m.unread) change("seen",true);
+    }
+    actions.append(button("Drucken",()=>window.print()),button("↓ Original (.eml)",()=>download(m.key,m.key+".eml")));
+    mail.files.forEach((name,i)=>reader.append(button("↓ "+name,()=>download(m.key,name,i))));
+    const body = element("div",mail.body || "(Kein Nachrichtentext)","body");
+    reader.append(body);
+    if (mail.html) {
+      const toggle = button("HTML anzeigen",()=>{
+        const formatted = body.classList.toggle("formatted");
+        if (formatted) body.replaceChildren(formatMail(mail.html));
+        else body.textContent = mail.body;
+        toggle.textContent = formatted ? "Nur Text":"HTML anzeigen";
+      });
+      actions.append(toggle);
+    }
+  } catch (e) { if (id === mailId) reader.textContent = e.message; }
 }
-$("#login").onsubmit = event => {
-  event.preventDefault();
+// Parse in an inert template. Only fresh formatting nodes and text reach the document.
+function formatMail(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const allowed = new Set("p div span em strong i b u s h1 h2 h3 h4 ul li ol table tbody tr th td blockquote pre code br hr a".split(" "));
+  function copy(parent,source) {
+    for (const n of source.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) { parent.append(n.textContent); continue; }
+      if (n.nodeType !== Node.ELEMENT_NODE || ["style","script","iframe","object","svg","math"].includes(n.localName)) continue;
+      if (!allowed.has(n.localName)) { copy(parent,n); continue; }
+      const clean = document.createElement(n.localName);
+      if (n.localName === "a") {
+        const href = n.getAttribute("href") || "";
+        if (/^https?:\/\//i.test(href)) {
+          clean.href = clean.title = href;
+          clean.target = "_blank"; clean.rel = "noopener noreferrer";
+        }
+      }
+      copy(clean,n);
+      parent.append(clean);
+    }
+  }
+  const result = document.createDocumentFragment();
+  copy(result,template.content);
+  return result;
+}
+const editor = $("#editor"), form = $("#message");
+function compose(mail,mode,args) {
+  form.reset();
+  $("#error").textContent = reference = "";
+  $("#from").textContent = "Von "+profile.sender;
+  $("#copy").checked = !/@(gmail|googlemail)\.com$/i.test(profile.sender);
+  editor.showModal();
+  if (!mail) return;
+  const forward = mode === "forward", draft = mode === "draft";
+  $("#subject").value = (draft ? "" : forward ? "Fwd: " : /^Re:/i.test(mail.subject) ? "" : "Re: ")+mail.subject;
+  if (draft) {
+    $("#to").value = mail.recipient;
+    $("#cc").value = mail.cc;
+    $("#bcc").value = mail.bcc;
+    $("#body").value = mail.body;
+  } else {
+    if (!forward) {
+      reference = mail.reference;
+      $("#to").value = mail.reply || mail.sender;
+      if (mode === "all") {
+        const others = [mail.recipient,mail.cc].join(",").split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+        $("#cc").value = others.filter(a=>a.trim() && !a.toLowerCase().includes(profile.sender.toLowerCase())).join(", ");
+      }
+    }
+    $("#body").value = "\n\nAm "+date(mail.sent,true)+" schrieb "+mail.sender+":\n> "+mail.body.replace(/\n/g,"\n> ");
+  }
+  if ((forward || draft) && mail.files.length) copyAttachments(mail,args);
+}
+function lock(value) {
+  busy = value;
+  for (const n of form.elements) n.disabled = value;
+}
+async function copyAttachments(mail,args) {
+  lock(true);
+  try {
+    const items = new DataTransfer();
+    for (const [index,name] of mail.files.entries()) {
+      const blob = await request("/file",{...args,index},true);
+      items.items.add(new File([blob],name));
+    }
+    $("#files").files = items.files;
+  } catch (e) { $("#error").textContent = "Anhänge fehlen. "+e.message; }
+  finally { lock(false); }
+}
+function encode(file) {
+  return new Promise((resolve,reject)=>{
+    const r = new FileReader();
+    r.onload = ()=>resolve({name:file.name,data:r.result.split(",")[1]});
+    r.onerror = ()=>reject(Error("Anhang nicht lesbar."));
+    r.readAsDataURL(file);
+  });
+}
+async function submit(action) {
+  if (busy) return;
+  const data = {action,reference,copy:$("#copy").checked};
+  for (const n of ["to","cc","bcc","subject","body"]) data[n] = $("#"+n).value;
+  const files = Array.from($("#files").files);
+  if (files.reduce((s,f)=>s+f.size,0)>20*1024*1024) {
+    $("#error").textContent = "Maximal 20 MiB Anhänge."; return;
+  }
+  if (action==="send" && !confirm("Jetzt senden an "+[data.to,data.cc,data.bcc].filter(Boolean).join(", ")+"?")) return;
+  lock(true);
+  $("#error").textContent = action==="send" ? "Wird gesendet …":"Speichern …";
+  try {
+    data.files = await Promise.all(files.map(encode));
+    const result = await request("/action",data);
+    editor.close(); form.reset();
+    alert(result.message);
+    if (live) refresh();
+  } catch (e) { $("#error").textContent = e.message; }
+  finally { lock(false); }
+}
+editor.oncancel = e=>{ if (busy || !confirm("Nachricht verwerfen?")) e.preventDefault(); };
+$("#discard").onclick = ()=>{ if (confirm("Nachricht verwerfen?")) { editor.close(); form.reset(); } };
+$("#compose").onclick = ()=>compose();
+form.onsubmit = e=>{ e.preventDefault(); submit("send"); };
+$("#draft").onclick = ()=>submit("draft");
+$("#login").onsubmit = async e=>{
+  e.preventDefault();
   token = $("#code").value.trim();
   $("#code").value = "";
-  $("#notice").textContent = "Archiv wird geöffnet …";
-  refresh();
+  $("#notice").textContent = "Postfach wird geöffnet …";
+  try {
+    profile = await request("/profile");
+    $("#compose").hidden = !profile.sender;
+    $("#login").hidden = true; main.hidden = false;
+    switchMode(profile.sender ? "live":"");
+  } catch (err) { if (token) $("#notice").textContent = err.message; }
 };
-$("#search").onsubmit = event => {
-  event.preventDefault();
-  query = $("#query").value.trim();
-  loadList();
+$("#accounts").onchange = e=>switchMode(e.target.value);
+$("#search").onsubmit = e=>{ e.preventDefault(); query = $("#query").value.trim(); loadList(); };
+$("#query").oninput = ()=>{ if (!$("#query").value && query) { query = ""; loadList(); } };
+$("#find").onclick = ()=>{
+  $("#search").hidden = !$("#search").hidden;
+  if (!$("#search").hidden) $("#query").focus();
+  else if (query) { query = $("#query").value = ""; loadList(); }
 };
-$("#query").onsearch = () => { if (!$("#query").value && query) { query = ""; loadList(); } };
-$("#sort").onchange = () => loadList();
-$("#prev").onclick = () => loadList(Math.max(0, offset - 40));
-$("#next").onclick = () => loadList(offset + rows.children.length);
+$("#filter").onclick = ()=>$("#filters").hidden = !$("#filters").hidden;
+$("#filters").onchange = $("#sort").onchange = ()=>loadList();
+$("#reset").onclick = ()=>{ resetFilters(); loadList(); };
+$("#prev").onclick = ()=>loadList(Math.max(0,offset-40));
+$("#next").onclick = ()=>loadList(offset+40);
 $("#refresh").onclick = refresh;
-$("#logout").onclick = () => logout();
-$("#menu").onclick = () => main.className = "folders";
-$("#back").onclick = () => main.className = "";
+$("#logout").onclick = ()=>logout();
+$("#menu").onclick = ()=>{
+  main.classList.remove("reading");
+  main.classList.toggle(matchMedia("(max-width:1000px)").matches ? "folders":"collapsed");
+};
+$("#back").onclick = ()=>main.classList.remove("reading");
+$("#settings").onclick = ()=>$("#prefs").showModal();
+$("#prefs button").onclick = ()=>$("#prefs").close();
+$("#full").onclick = async ()=>{
+  try { if (document.fullscreenElement) await document.exitFullscreen(); else await main.requestFullscreen(); }
+  catch { alert("Vollbild ist in diesem Browser nicht verfügbar."); }
+};
+for (const id of ["compact","dark","auto"]) {
+  const n = $("#"+id);
+  try { n.checked = localStorage.getItem("view."+id)==="true"; } catch {}
+  document.documentElement.classList.toggle(id,n.checked);
+  n.onchange = ()=>{
+    document.documentElement.classList.toggle(id,n.checked);
+    try { localStorage.setItem("view."+id,n.checked); } catch {}
+  };
+}

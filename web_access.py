@@ -1,4 +1,5 @@
-"""Optional, read-only LAN viewer for the running desktop archive."""
+"""Read-only archive with optional live webmail for one desktop-selected account."""
+import imaplib
 import ipaddress
 import json
 import re
@@ -9,12 +10,15 @@ import threading
 import tkinter as tk
 import webbrowser
 from http.client import HTTPConnection
+from email import policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tkinter import ttk, messagebox
 from urllib.parse import parse_qs, quote, urlsplit
 
-from archive import attachments_from, display_text
+from archive import attachments_from, display_text, safe_parse_mail
+from webmail import Mailbox, MailError, list_page
 from program_icon import png_logo
 
 NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")))
@@ -40,10 +44,11 @@ def check_key(key, separator):
 class Viewer(ThreadingHTTPServer):
     allow_reuse_address = False
 
-    def __init__(self, archive, host, port):
+    def __init__(self, archive, host, port, mailbox=None):
         if not local(host):
             raise ValueError("Bitte eine private IPv4-Adresse wählen.")
         self.archive = archive
+        self.mailbox = mailbox
         self.code = secrets.token_urlsafe(12)
         self.slots = threading.BoundedSemaphore(12)
         super().__init__((host, port), Request)
@@ -86,19 +91,28 @@ class Request(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.dispatch()
+        except MailError as error:
+            self.reply(422, str(error).encode(), "text/plain; charset=utf-8")
         except (ConnectionError, TimeoutError):
-            return
+            try:
+                self.reply(504)
+            except OSError:
+                pass
+        except (imaplib.IMAP4.error, OSError):
+            self.reply(502)
         except (ValueError, KeyError, IndexError):
             self.reply(400)
         except Exception:
             self.reply(500)
+
+    do_POST = do_GET
 
     def dispatch(self):
         server = self.server
         if self.headers.get("Host") != server.authority:
             return self.reply(403)
         url = urlsplit(self.path)
-        if url.path in ASSETS:
+        if self.command == "GET" and url.path in ASSETS:
             name, mime = ASSETS[url.path]
             return self.reply(200, FILES[name], mime + "; charset=utf-8")
         if url.path == "/logo.png":
@@ -106,11 +120,34 @@ class Request(BaseHTTPRequestHandler):
         if not secrets.compare_digest(self.headers.get("Authorization", "").encode(), ("Bearer " + server.code).encode()):
             return self.reply(401)
         archive = server.archive
+        live = server.mailbox
+        if self.command == "POST":
+            if not live or url.path != "/action" or self.headers.get("Content-Type") != "application/json":
+                return self.reply(403)
+            if self.headers.get("Origin", server.url[:-1]) != server.url[:-1]:
+                return self.reply(403)
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 30 * 1024 * 1024:
+                return self.reply(413)
+            data = json.loads(self.rfile.read(length))
+            if data["action"] in ("send", "draft"):
+                return self.result(live.submit(data))
+            return self.result(live.change(data))
         args = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=10).items()}
+        if url.path == "/profile":
+            return self.result(dict(sender=live.sender if live else None))
+        online = args.get("live") == "1"
+        if online and not live:
+            return self.reply(403)
         if url.path == "/tree":
+            if online:
+                return self.result(live.tree())
             return self.result([dict(key=k, name=a.user, host=a.host, folders=f)
                                 for k, a, f in archive.folder_tree()])
         if url.path == "/list":
+            if online:
+                with live.connect() as client:
+                    return self.result(list_page(client, args, PAGE))
             account = args.get("account")
             if account:
                 check_key(account, "#")
@@ -121,18 +158,26 @@ class Request(BaseHTTPRequestHandler):
             order = args.get("sort", "date")
             if order not in ("date", "old", "sender", "subject", "size"):
                 raise ValueError
+            counts = []
             rows = archive.find_mails(query, offset, PAGE + 1, account, args.get("folder"),
-                                      "date" if order == "old" else order, order in ("date", "size"))
+                                      "date" if order == "old" else order, order in ("date", "size"),
+                                      attachments_only=args.get("attach") == "1", only_suspicious=args.get("spam") == "1",
+                                      since=int(args["since"]) if "since" in args else None,
+                                      until=int(args["until"]) if "until" in args else None, counts=counts)
             fields = ("key", "sender", "subject", "sent", "has_attachments", "size")
-            return self.result(dict(more=len(rows) > PAGE, rows=[{k: row[k] for k in fields} for row in rows[:PAGE]]))
+            return self.result(dict(total=sum(counts), more=len(rows) > PAGE,
+                                    rows=[{k: row[k] for k in fields} for row in rows[:PAGE]]))
         if url.path not in ("/mail", "/file", "/eml"):
             return self.reply(404)
         key = args["key"]
-        check_key(key, ":")
-        row = archive.get_mail(key, raw=True)
-        if row is None:
-            return self.reply(404)
-        raw = row["raw"]
+        if online:
+            raw = live.raw(args["folder"], key)
+        else:
+            check_key(key, ":")
+            row = archive.get_mail(key, raw=True)
+            if row is None:
+                return self.reply(404)
+            raw = row["raw"]
         if url.path == "/eml":
             return self.reply(200, raw, "application/octet-stream", key.replace(":", "-") + ".eml")
         try:
@@ -145,11 +190,27 @@ class Request(BaseHTTPRequestHandler):
                 raise ValueError
             item = items[index]
             return self.reply(200, item.read(), "application/octet-stream", item.name)
-        mail = archive.get_mail(key)
+        if online:
+            sender, recipient, subject, sent, body = safe_parse_mail(raw, 0)
+            mail = dict(sender=sender, recipient=recipient, subject=subject, sent=sent, body=body,
+                        user=live.sender, size=len(raw), folder=args["folder"], mail_id=key)
+        else:
+            mail = archive.get_mail(key)
         if not mail:
             return self.reply(404)
         fields = ("sender", "recipient", "subject", "sent", "folder", "user", "size", "mail_id")
+        headers = BytesParser(policy=policy.default).parsebytes(raw)
+        html = None
+        try:
+            part = headers.get_body(preferencelist=("html",))
+            if part:
+                html = part.get_content()
+        except (LookupError, UnicodeError, ValueError):
+            pass
         self.result(dict({k: mail[k] for k in fields}, body=display_text(raw) or mail["body"],
+                         html=html,
+                         cc=str(headers.get("Cc", "")), reply=str(headers.get("Reply-To", "")),
+                         reference=str(headers.get("Message-ID", "")), bcc=str(headers.get("Bcc", "")),
                          files=[item.name for item in items]))
 
 
@@ -181,6 +242,8 @@ class WebAccess:
 
     def stop(self):
         if self.server:
+            self.server.code = secrets.token_urlsafe(24)
+            self.server.mailbox = None
             self.server.shutdown()
             self.server.server_close()
             self.server = None
@@ -195,7 +258,7 @@ class WebAccess:
         win.transient(self.root)
         panel = ttk.Frame(win, padding=20)
         panel.pack()
-        ttk.Label(panel, text="Alle Konten und Anhänge zum Lesen freigeben\n"
+        ttk.Label(panel, text="Alle Archivkonten und Anhänge zum Lesen freigeben\n"
                   "HTTP ist unverschlüsselt. Nur in einem vertrauenswürdigen LAN verwenden.").pack(anchor="w")
         try:
             hosts = sorted({ip for ip in socket.gethostbyname_ex(socket.gethostname())[2] if local(ip)})
@@ -211,6 +274,70 @@ class WebAccess:
         ttk.Label(line, text="Port").pack(side="left")
         entry = ttk.Entry(line, textvariable=port, width=7)
         entry.pack(side="left", padx=8)
+        active = self.server.mailbox if self.server else None
+        enabled = tk.BooleanVar(win, bool(active))
+        options = ttk.Frame(panel)
+        accounts = list(self.archive.saved_accounts().items())
+        select = ttk.Combobox(options, state="readonly", values=[a.label for _, a in accounts])
+        ttk.Label(options, text="IMAP-Konto").grid(row=0, column=0, sticky="w")
+        select.grid(row=0, column=1, sticky="ew")
+        options.columnconfigure(1, weight=1)
+        values = {}
+        for i, label in enumerate(("IMAP-Passwort¹", "Absenderadresse", "SMTP-Server", "SMTP-Port",
+                                   "SMTP-Benutzer", "SMTP-Passwort²"), 1):
+            ttk.Label(options, text=label).grid(row=i, column=0, sticky="w", padx=(0, 10))
+            values[i] = ttk.Entry(options, show="*" if i in (1, 6) else "")
+            values[i].grid(row=i, column=1, sticky="ew", pady=1)
+        ttk.Label(options, text="¹ Leer für gespeichertes Passwort   ² Leer für IMAP-Passwort\n"
+                  "465 für TLS, 587 für STARTTLS. SMTP-Server vor Freigabe prüfen.\n"
+                  "Jeder mit Code kann senden und das Live-Postfach ändern.").grid(columnspan=2, sticky="w")
+
+        def defaults(event=None):
+            if select.current() < 0:
+                return
+            a = accounts[select.current()][1]
+            for value in values.values():
+                value.delete(0, "end")
+            previous = active if active and active.account == a else None
+            for i, text in ((2, previous.sender if previous else a.user),
+                            (3, previous.host if previous else ""),
+                            (4, previous.port if previous else 587), (5, previous.smtp_user if previous else a.user)):
+                values[i].insert(0, text)
+
+        if accounts:
+            select.current(next((i for i, (_, a) in enumerate(accounts) if active and active.account == a), 0))
+            defaults()
+        select.bind("<<ComboboxSelected>>", defaults)
+        placeholder = ttk.Frame(panel)
+        placeholder.pack(fill="x")
+
+        def reveal():
+            if enabled.get():
+                options.pack(fill="x", before=placeholder, pady=5)
+            else:
+                options.pack_forget()
+
+        checkbox = ttk.Checkbutton(panel, text="Live-Postfach mit IMAP und SMTP freigeben",
+                                   variable=enabled, command=reveal)
+        checkbox.pack(anchor="w", before=placeholder)
+        reveal()
+
+        def mailbox():
+            if not enabled.get():
+                return None
+            if select.current() < 0:
+                raise ValueError("Bitte zuerst ein IMAP-Konto einrichten.")
+            key, account = accounts[select.current()]
+            if self.archive.saved_accounts().get(key) != account:
+                raise ValueError("Konten geändert. Bitte Dialog neu öffnen.")
+            password = values[1].get() or self.archive.account_password(key)
+            address, smtp, number, user = (values[i].get().strip() for i in range(2, 6))
+            if not password or not smtp or not user or not re.fullmatch(r"[^@\s]+@[^@\s]+", address):
+                raise ValueError("Bitte Passwort, Absenderadresse und SMTP-Daten prüfen.")
+            if number not in ("465", "587"):
+                raise ValueError("Bitte SMTP-Port 465 oder 587 wählen.")
+            return Mailbox(account, password, smtp, int(number), address, user, values[6].get() or password)
+
         url, code = tk.StringVar(win), tk.StringVar(win)
         for label, variable in (("Adresse", url), ("Zugangscode", code)):
             ttk.Label(panel, text=label).pack(anchor="w")
@@ -222,6 +349,10 @@ class WebAccess:
             code.set(running.code if running else "")
             choice.configure(state="disabled" if running else "readonly")
             entry.configure(state="disabled" if running else "normal")
+            checkbox.configure(state="disabled" if running else "normal")
+            select.configure(state="disabled" if running else "readonly")
+            for value in values.values():
+                value.configure(state="disabled" if running else "normal")
             toggle.configure(text="Stoppen" if running else "Starten")
             launch.configure(state="normal" if running else "disabled")
             self.caption.set("Web aktiv …" if running else "Webzugriff …")
@@ -233,7 +364,9 @@ class WebAccess:
                 try:
                     if not 1 <= int(port.get()) <= 65535:
                         raise ValueError
-                    self.server = Viewer(self.archive, host.get(), int(port.get()))
+                    self.server = Viewer(self.archive, host.get(), int(port.get()), mailbox())
+                    for i in (1, 6):
+                        values[i].delete(0, "end")
                 except (ValueError, OSError) as exc:
                     messagebox.showerror("Webzugriff", str(exc) or "Ungültiger Port.", parent=win)
                     return

@@ -12,22 +12,46 @@
   <h1>SuperNMailArchiv</h1>
   <label for="code">Zugangscode</label>
   <input id="code" type="password" autocomplete="off" required autofocus>
-  <button>Archiv öffnen</button>
+  <button class="primary">Postfach öffnen</button>
   <p id="notice" role="status">Den Code findest du in der Desktop-App unter „Webzugriff“.</p>
 </form>
 <main hidden>
+  <aside>
+    <div id="identity"><span data-icon="person"></span><b id="name"></b><span id="address"></span></div>
+    <div id="accountBar"><select id="accounts" aria-label="Konto auswählen"></select>
+      <div id="summary"></div></div>
+    <nav aria-label="Ordner"></nav>
+  </aside>
   <header>
-    <strong><img src="/logo.png" width="32" alt=""> SuperNMailArchiv</strong>
-    <form id="search"><input type="search" id="query" aria-label="Archiv durchsuchen" placeholder="Betreff, Adresse oder Text suchen" maxlength="250"><button>Suchen</button></form>
-    <button id="refresh" title="Aktualisieren" aria-label="Aktualisieren">↻</button>
-    <button id="logout">Abmelden</button>
+    <button id="menu" data-icon="menu" title="Ordner ein- und ausblenden"></button>
+    <div id="today"></div><span id="day"></span>
+    <div class="space"></div>
+    <button id="compose" hidden data-icon="edit" title="Neue Nachricht"> Schreiben</button>
+    <button id="full" data-icon="full" title="Vollbild"></button>
+    <button id="settings" data-icon="settings" title="Ansicht einstellen"></button>
+    <button id="logout" data-icon="power" title="Abmelden"></button>
   </header>
-  <nav aria-label="Konten und Ordner"></nav>
   <section>
-    <div class="bar"><button id="menu">☰ Ordner</button><b id="scope"></b>
+    <div class="bar">
+      <button id="find" title="Suchen" data-icon="search"></button>
+      <b id="scope" class="cut"></b>
+      <button id="filter" title="Filtern" data-icon="filter"></button>
+      <button id="refresh" title="Aktualisieren" data-icon="refresh"></button>
+    </div>
+    <form id="search" hidden><input type="search" id="query" aria-label="Nachrichten durchsuchen" placeholder="Betreff, Adresse oder Text" maxlength="250"><button class="primary">Suchen</button></form>
+    <div id="filters" hidden>
+      <label class="online"><input type="checkbox" id="unseen"> Ungelesen</label>
+      <label class="online"><input type="checkbox" id="flagged"> Markiert</label>
+      <label class="offline"><input type="checkbox" id="attach"> Mit Anhang</label>
+      <label class="offline"><input type="checkbox" id="spam"> Verdächtig</label>
+      <label class="offline">Von <input type="date" id="since"></label>
+      <label class="offline">Bis <input type="date" id="until"></label>
+      <button id="reset">Zurücksetzen</button>
+    </div>
+    <div class="bar info"><span id="total"></span>
       <select id="sort" aria-label="Sortieren">
-        <option value="date">Neueste zuerst</option><option value="old">Älteste zuerst</option>
-        <option value="sender">Absender</option><option value="subject">Betreff</option><option value="size">Größte zuerst</option>
+        <option value="date">Datum ↓</option><option value="old">Datum ↑</option>
+        <option value="sender">Absender</option><option value="subject">Betreff</option><option value="size">Größe ↓</option>
       </select>
     </div>
     <div id="rows"></div>
@@ -35,4 +59,26 @@
   </section>
   <article><button id="back">‹ Nachrichten</button><div id="reader"></div></article>
 </main>
+<dialog id="editor">
+  <form id="message">
+    <div class="line"><h2>Neue Nachricht</h2><button id="discard" type="button" title="Schließen">✕</button></div>
+    <small id="from"></small>
+    <input id="to" placeholder="An" aria-label="An">
+    <input id="cc" placeholder="Cc" aria-label="Cc">
+    <input id="bcc" placeholder="Bcc" aria-label="Bcc">
+    <input id="subject" placeholder="Betreff" aria-label="Betreff">
+    <textarea id="body" placeholder="Nachricht schreiben …" aria-label="Nachricht"></textarea>
+    <input type="file" id="files" multiple aria-label="Anhänge">
+    <label><input id="copy" type="checkbox" checked> Kopie in Gesendet speichern</label>
+    <div class="line"><button type="button" id="draft">Entwurf speichern</button>
+      <button class="primary" id="send">Senden</button></div>
+    <p id="error" role="alert"></p>
+  </form>
+</dialog>
+<dialog id="prefs"><h2>Ansicht</h2>
+  <label><input id="compact" type="checkbox"> Kompakte Nachrichtenliste</label>
+  <label><input id="dark" type="checkbox"> Dunkles Design</label>
+  <label><input id="auto" type="checkbox"> Erste Archivnachricht automatisch öffnen</label>
+  <button class="primary">Fertig</button>
+</dialog>
 </body></html>
