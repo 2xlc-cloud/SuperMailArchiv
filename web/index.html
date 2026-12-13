@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SuperNMailArchiv</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+<body>
+<form id="login">
+  <img src="/logo.png" width="56" alt="">
+  <h1>SuperNMailArchiv</h1>
+  <label for="code">Zugangscode</label>
+  <input id="code" type="password" autocomplete="off" required autofocus>
+  <button>Archiv öffnen</button>
+  <p id="notice" role="status">Den Code findest du in der Desktop-App unter „Webzugriff“.</p>
+</form>
+<main hidden>
+  <header>
+    <strong><img src="/logo.png" width="32" alt=""> SuperNMailArchiv</strong>
+    <form id="search"><input type="search" id="query" aria-label="Archiv durchsuchen" placeholder="Betreff, Adresse oder Text suchen" maxlength="250"><button>Suchen</button></form>
+    <button id="refresh" title="Aktualisieren" aria-label="Aktualisieren">↻</button>
+    <button id="logout">Abmelden</button>
+  </header>
+  <nav aria-label="Konten und Ordner"></nav>
+  <section>
+    <div class="bar"><button id="menu">☰ Ordner</button><b id="scope"></b>
+      <select id="sort" aria-label="Sortieren">
+        <option value="date">Neueste zuerst</option><option value="old">Älteste zuerst</option>
+        <option value="sender">Absender</option><option value="subject">Betreff</option><option value="size">Größte zuerst</option>
+      </select>
+    </div>
+    <div id="rows"></div>
+    <footer><button id="prev">‹ Zurück</button><span id="range"></span><button id="next">Weiter ›</button></footer>
+  </section>
+  <article><button id="back">‹ Nachrichten</button><div id="reader"></div></article>
+</main>
+</body></html>

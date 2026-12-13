@@ -52,6 +52,7 @@ def main():
         "--workpath", str(build / "work"), "--specpath", str(build),
         "--distpath", str(project / "dist"),
         # HTML view (1.19.0): tkinterweb loads the Tkhtml library and its resource files at run time.
+        "--add-data", f"{project / 'web'};web",
         "--collect-all", "tkinterweb", "--collect-all", "tkinterweb_tkhtml",
         # Pillow uses numpy only if installed; the program does not need it (about 18 MB less, 1.23.0).
         "--exclude-module", "numpy",

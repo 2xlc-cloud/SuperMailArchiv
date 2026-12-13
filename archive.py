@@ -12,6 +12,7 @@ from email import policy
 from email.parser import BytesParser
 from email.utils import parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
+from pathlib import Path
 from uuid import uuid4
 
 from protection import seal, unseal
@@ -283,8 +284,14 @@ def sort_key(text):
     return "".join(char for char in decomposed if not unicodedata.combining(char)).strip()
 
 
-def connect(path):
-    db = sqlite3.connect(path)
+def connect(path, *, readonly=False):
+    if readonly:
+        uri = Path(path).absolute().as_uri()
+        if not uri.startswith("file:///"):  # SQLite expects UNC hosts in the path.
+            uri = uri.replace("file://", "file:////", 1)
+        db = sqlite3.connect(uri + "?mode=ro", uri=True)
+    else:
+        db = sqlite3.connect(path)
     db.execute("PRAGMA foreign_keys=ON")
     db.row_factory = sqlite3.Row
     db.create_function("fold", 1, str.casefold, deterministic=True)
@@ -697,7 +704,7 @@ def folder_tree(path):
 
     Folders appear when they are chosen for archiving or already contain mails.
     """
-    with closing(connect(path)) as db:
+    with closing(connect(path, readonly=True)) as db:
         counts = {}
         for row in db.execute("SELECT account_id, folder, count(*) FROM mails GROUP BY account_id, folder"):
             counts[(row[0], row[1])] = row[2]
@@ -919,7 +926,7 @@ def find_mails(path, query, offset=0, limit=100, account_id=None, folder=None, s
         key = f"(CASE WHEN {suspicious_sql(threshold)} THEN 1000 ELSE 0 END + coalesce(spam_score, -1000))"
     # No duplicate "sent" when sorting by date: SQLite would then not use the index for the order.
     order = ", ".join(dict.fromkeys((f"{key} {direction}", f"sent {direction}", f"id {direction}")))
-    with closing(connect(path)) as db:
+    with closing(connect(path, readonly=True)) as db:
         return db.execute(
             f"SELECT id, sender, subject, sent, has_attachments, length(raw) AS size, spam_score, spam_flag, "
             f"dmarc_fail, spam_checked, {key} AS sort_value FROM mails WHERE {where} "
@@ -928,7 +935,7 @@ def find_mails(path, query, offset=0, limit=100, account_id=None, folder=None, s
 
 
 def get_mail(path, mail_id, raw=False):
-    with closing(connect(path)) as db:
+    with closing(connect(path, readonly=True)) as db:
         if raw:
             return db.execute("SELECT raw FROM mails WHERE id=?", (mail_id,)).fetchone()
         row = db.execute("""

@@ -28,6 +28,7 @@ from settings import (INTERVALS, MINIMIZED_ARGUMENT, SPAM_THRESHOLDS, Settings, 
                       migrate_autostart, set_autostart)
 from tray import TrayIcon, signal_running_instance
 import updater
+from web_access import WebAccess
 
 
 DATA = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "MailArchiv"
@@ -144,6 +145,8 @@ class MailArchive(DatabaseTab):
         ttk.Label(header, text=APP_NAME, style="Title.TLabel").pack(side="left")
         self.theme_button = ttk.Button(header, text="Design …", command=self.choose_theme)
         self.theme_button.pack(side="right")
+        self.web = WebAccess(self.root, self.archive)
+        ttk.Button(header, textvariable=self.web.caption, command=self.web.show).pack(side="right", padx=8)
         self.developer_label = ttk.Label(header, text="Entwicklermodus", style="Developer.TLabel")
         self.status = tk.StringVar(value="Bereit")
         self.status.trace_add("write", lambda *_: self.tray.set_tooltip(f"{APP_NAME} · {self.status.get()}"))
@@ -1990,6 +1993,7 @@ class MailArchive(DatabaseTab):
             if not messagebox.askyesno(APP_NAME, "Laufenden Abruf abbrechen und beenden?", parent=self.root):
                 return False
         self.cancelled.set()
+        self.web.stop()
         self.tray.stop()
         self.root.destroy()
         return True

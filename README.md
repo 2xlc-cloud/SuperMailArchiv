@@ -15,6 +15,17 @@ Aus dem Quellcode starten:
 5. Im Reiter **Konten** IMAP-Server, TLS-Port und Benutzername hinterlegen. Standardmäßig verwendet die App Port 993.
 6. Das Passwort oder App-Passwort eingeben und **Abrufen** wählen. Konten mit ausschließlich OAuth werden derzeit nicht unterstützt.
 
+## Webzugriff im lokalen Netz
+
+1. Eine laufende ältere Instanz über das Symbol im Infobereich **beenden**. Die neue App starten und oben **Webzugriff …** öffnen.
+2. Für einen Test am selben PC `127.0.0.1` lassen. Für andere Geräte die private IPv4-Adresse des PCs im gewünschten LAN wählen. Der Port ist frei einstellbar (Standard 8787).
+3. **Starten** wählen. Im Browser die angezeigte Adresse öffnen und den Zugangscode eingeben. Falls Windows nach einer Firewallfreigabe fragt, den Zugriff auf das gewünschte private Netz beschränken. Keine Portweiterleitung einrichten.
+4. Unter **Web aktiv …** beendet **Stoppen** die Freigabe. Sie bleibt beim Minimieren in den Infobereich aktiv und endet beim Beenden des Programms. Jeder Start erzeugt einen neuen Code. Der Browser behält ihn nur bis zum Abmelden oder Neuladen der Seite.
+
+**Nur für vertrauenswürdige Netze.** HTTP überträgt Code und Nachrichten unverschlüsselt. Wer den Code hat und den Dienst erreicht, kann alle archivierten Konten lesen und Dateien herunterladen. Die Adressauswahl legt die Netzwerkschnittstelle fest. Auch andere geroutete private Netze können diese Adresse gegebenenfalls erreichen.
+
+Links Konto oder Ordner auswählen, oben suchen und die Treffer sortieren. Auf kleinen Bildschirmen führen **Ordner** und **‹ Nachrichten** zwischen den Ansichten zurück. Die Vorschau zeigt reinen Text ohne externe Bilder. Anhänge und Originalmails (.eml) lassen sich herunterladen. **↻** aktualisiert die Archivansicht. Der IMAP-Abruf und sämtliche Änderungen bleiben in der Desktop-App.
+
 ## Archiv
 
 Die App sichert die Ordner eines IMAP-Kontos, etwa Posteingang, Gesendet, Entwürfe, Archiv und eigene Ordner. Welche Ordner archiviert werden, legst du im Reiter **Konten** pro Konto in einem Ordnerbaum mit Häkchen fest. Die Auswahl lässt sich jederzeit ändern und gilt ab dem nächsten Abruf. Ein Klick schaltet nur den angeklickten Ordner. So lässt sich etwa der Posteingang allein an- oder abwählen, auch wenn der Server alle anderen Ordner darunter einordnet. Ein Rechtsklick bietet an, einen Ordner mit allen Unterordnern zu schalten. Abgewählte Ordner behalten ihre bereits gesicherten Mails. **Ordnerliste vom Server laden** holt die Ordner, ohne Mails abzurufen, damit du schon vor dem ersten Abruf auswählen kannst. Neben jedem Ordner stehen drei Zahlen: **Auf Server** ist die Zahl der Mails im Ordner beim letzten Laden der Ordnerliste oder Abruf, **Gelöscht markiert** wie viele davon nur als gelöscht markiert sind, und **Archiviert** die Zahl der im Archiv gesicherten Mails. Unterordner werden jeweils getrennt gezählt. Während eines Abrufs aktualisieren sich die Zahlen laufend.
