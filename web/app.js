@@ -321,15 +321,69 @@ async function openMail(m,row) {
     }
   } catch (e) { if (id === mailId) reader.textContent = e.message; }
 }
-// Parse in an inert template. Only fresh formatting nodes and text reach the document.
+// Only the fixed shell goes through srcdoc. Rebuild mail nodes in the sandbox
+// after its restrictive policy is active, never in the webmail document.
 function formatMail(html, images, allowRemote, onBlocked) {
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const allowed = new Set("p div span em strong i b u s h1 h2 h3 h4 ul li ol table tbody tr th td blockquote pre code br hr a".split(" "));
+  const frame = document.createElement("iframe");
+  frame.title = "HTML-Nachricht";
+  frame.setAttribute("sandbox","allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+  frame.referrerPolicy = "no-referrer";
+  const sources = allowRemote ? "data: https: http:" : "data:";
+  frame.srcdoc = `<!doctype html><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src ${sources}; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <style>
+      html{background:white;color:#222;overflow-wrap:anywhere}
+      body{margin:0;display:flow-root;font:16px/1.45 Arial,sans-serif}
+      table,img,div,pre{max-width:100%!important;box-sizing:border-box}
+      img{object-fit:contain}
+      pre{white-space:pre-wrap}
+    </style><body></body>`;
+  frame.onload = () => {
+    frame.onload = null;
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const source = document.implementation.createHTMLDocument("");
+    source.documentElement.innerHTML = html;
+    renderMessage(doc,source,images,allowRemote,onBlocked);
+    const resize = new ResizeObserver(()=>{
+      if (!frame.isConnected) return resize.disconnect();
+      const height = Math.min(60000,Math.max(60,doc.body.offsetHeight + doc.body.offsetTop * 2));
+      if (frame.height !== String(height)) frame.height = height;
+    });
+    resize.observe(doc.body);
+    frame.contentWindow.addEventListener("pagehide",()=>resize.disconnect(),{once:true});
+  };
+  return frame;
+}
+function renderMessage(doc,source,images,allowRemote,onBlocked) {
+  const allowed = new Set(("p div span em strong i b u s h1 h2 h3 h4 h5 h6 ul li ol table tbody thead tfoot tr th td "+
+    "colgroup col caption blockquote pre code br hr a center font small big sub sup del ins mark section header footer "+
+    "main article aside address dl dt dd figure figcaption abbr time wbr").split(" "));
+  const attributes = new Set(("class id style title lang dir width height align valign bgcolor color face size "+
+    "cellspacing cellpadding border colspan rowspan span nowrap start type role aria-label").split(" "));
+  function presentation(clean,n) {
+    for (const attr of n.attributes) {
+      if (attributes.has(attr.name)) clean.setAttribute(attr.name,attr.value);
+    }
+    if (n.hasAttribute("background")) {
+      if (allowRemote) clean.setAttribute("background",n.getAttribute("background"));
+      else onBlocked();
+    }
+    if (!allowRemote && /url\s*\(/i.test(n.getAttribute("style") || "")) onBlocked();
+  }
+  presentation(doc.body,source.body);
+  for (const original of source.querySelectorAll("style")) {
+    const sheet = doc.createElement("style");
+    sheet.textContent = original.textContent;
+    if (original.media) sheet.media = original.media;
+    if (!allowRemote && /url\s*\(/i.test(sheet.textContent)) onBlocked();
+    doc.head.append(sheet);
+  }
   function copy(parent,source) {
     for (const n of source.childNodes) {
       if (n.nodeType === Node.TEXT_NODE) { parent.append(n.textContent); continue; }
-      if (n.nodeType !== Node.ELEMENT_NODE || ["style","script","iframe","object","svg","math"].includes(n.localName)) continue;
+      if (n.nodeType !== Node.ELEMENT_NODE || ["style","script","iframe","object","svg","math","noscript","title"].includes(n.localName)) continue;
       if (n.localName === "img") {
         let src = (n.getAttribute("src") || "").trim();
         const alt = n.getAttribute("alt") || "";
@@ -346,7 +400,8 @@ function formatMail(html, images, allowRemote, onBlocked) {
           parent.append(alt);
           continue;
         }
-        const img = document.createElement("img");
+        const img = doc.createElement("img");
+        presentation(img,n);
         img.alt = alt;
         img.referrerPolicy = "no-referrer";
         img.src = src;
@@ -354,7 +409,8 @@ function formatMail(html, images, allowRemote, onBlocked) {
         continue;
       }
       if (!allowed.has(n.localName)) { copy(parent,n); continue; }
-      const clean = document.createElement(n.localName);
+      const clean = doc.createElement(n.localName);
+      presentation(clean,n);
       if (n.localName === "a") {
         const href = n.getAttribute("href") || "";
         if (/^https?:\/\//i.test(href)) {
@@ -366,9 +422,7 @@ function formatMail(html, images, allowRemote, onBlocked) {
       parent.append(clean);
     }
   }
-  const result = document.createDocumentFragment();
-  copy(result,template.content);
-  return result;
+  copy(doc.body,source.body);
 }
 const editor = $("#editor"), form = $("#message");
 function compose(mail,mode,args) {

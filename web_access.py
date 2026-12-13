@@ -117,7 +117,7 @@ class Request(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
-                         "img-src 'self' data: https: http:; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; "
                          "object-src 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
