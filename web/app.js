@@ -873,6 +873,12 @@ const themes = [
   ["Flieder","1b1621","29222f","372e3f","4b3f57","5a456e","6b5482","e0c8fa"],
   ["Stahlblau","0f1721","182432","203043","2d435c","2a4f75","376089","a8d0ff"],
   ["Neon","09090f","12121c","1b1b2a","2a2a42","3a1d6e","48287f","5cffd0"],
+  ["Basalt","121212","1b1b1b","242424","363636","303030","404040","cfcfcf"],
+  ["Asche","1d1d1d","272727","313131","434343","4a4a4a","585858","e2e2e2"],
+  ["Rauch","202224","2b2d30","35383b","44484c","50545a","5e636a","d5dade"],
+  ["Stahlgrau","14171a","1e2226","282d32","394047","46505a","545f6a","c2ced8"],
+  ["Kiesel","1a1918","252322","2f2d2b","42403d","524e4a","605b56","dcd5cc"],
+  ["Beton","272727","323232","3a3a3a","454545","5c5c5c","666666","ececec"],
   ["Papier","eeeeee","ffffff","e2e2e2","e4efee","396d6d","457676","265e5e",true],
   ["Porzellan","e4ecf7","ffffff","d7e4f6","c4dbfc","234573","315589","204780",true],
   ["Sand","f2eade","fffcf5","eae0cb","e4d3b2","604834","73583f","654124",true],
@@ -881,7 +887,11 @@ const themes = [
   ["Rosenblüte","f8ebee","fffbfc","f6e1e6","fddfe7","8a3450","98435f","84294a",true],
   ["Lindgrün","eef3e2","fdfff8","e3ebd0","deecc2","4a6320","587230","3f5718",true],
   ["Himmel","e5f1fb","fbfdff","d7e9f9","d1eaff","1d5a8c","2b689a","14507f",true],
-  ["Pfirsich","fbede4","fffaf6","f8e3d5","ffe1cd","8f4422","9c522f","803816",true]
+  ["Pfirsich","fbede4","fffaf6","f8e3d5","ffe1cd","8f4422","9c522f","803816",true],
+  ["Nebel","ededed","fbfbfb","ececec","e6e6e6","4f4f4f","5f5f5f","404040",true],
+  ["Silber","dfe1e3","ffffff","eaecee","e6e9ec","566069","646e77","3d474f",true],
+  ["Zement","d6d6d6","f2f2f2","e8e8e8","e6e6e6","3a3a3a","4a4a4a","333333",true],
+  ["Perlgrau","e9e7e4","fdfcfb","eeece9","eae7e3","625d57","6f6a63","4a453f",true]
 ];
 const fonts = ["Segoe UI","Arial","Calibri","Verdana","Tahoma","Trebuchet MS","Georgia","Times New Roman","Consolas","Courier New","Systemschrift"];
 const root = document.documentElement;
@@ -892,22 +902,31 @@ function preference(key) {
 function remember(key,value) {
   try { localStorage.setItem("view."+key,value); } catch {}
 }
-// Every design starts with the same arrangement.
+// Designs only set colours. Layout and font are the same for all of them.
 // Pane order, folder width (% of window), list share (% of remaining space), controls, compact rows.
 const defaultLayout = ["right",20,38,"normal",false];
 const layout = $("#layout"), sidebar = $("#sidebar"), split = $("#split");
 const controls = $("#controls"), compact = $("#compact");
 const previews = new Map();
-function layoutValues(name) {
+// Up to 1.34.0 these were stored per design: keep what the last used design had.
+function adoptViewSettings(name) {
+  if (preference("global")) return;
+  for (const key of ["font","size","layout","sidebar","split","controls","compact"]) {
+    const value = preference(key+"."+name);
+    if (value !== null) remember(key,value);
+  }
+  remember("global","1");
+}
+function layoutValues() {
   const defaults = defaultLayout;
-  const read = key => preference(key+"."+name);
+  const read = preference;
   const number = (key,min,max,index) => {
     const value = Number(read(key));
     return Number.isInteger(value) && value >= min && value <= max ? value : defaults[index];
   };
   const choice = (select,index) => Array.from(select.options).some(o=>o.value===read(select.id))
     ? read(select.id) : defaults[index];
-  const dense = read("compact") ?? preference("compact");
+  const dense = read("compact");
   return [choice(layout,0),number("sidebar",16,29,1),number("split",30,60,2),
           choice(controls,3),dense === null ? defaults[4] : dense === "true"];
 }
@@ -930,7 +949,6 @@ for (const [name,,paper,side,,top,,accent] of themes) {
     mini.append(pane);
   }
   mini.style.color = "#"+accent;
-  setLayout(mini,layoutValues(name));
   tile.append(mini,name);
   previews.set(name,mini);
   $("#gallery").append(tile);
@@ -938,13 +956,13 @@ for (const [name,,paper,side,,top,,accent] of themes) {
 function updateLayout(save) {
   const values = [layout.value,sidebar.value,split.value,controls.value,compact.checked];
   setLayout(root,values);
-  setLayout(previews.get(theme.value),values);
+  for (const mini of previews.values()) setLayout(mini,values);
   $("#splitLabel").textContent = ["top","bottom"].includes(layout.value) ? "Listenhöhe" : "Listenbreite";
   for (const slider of [sidebar,split]) {
     $('output[for="'+slider.id+'"]').value = slider.value+" %";
   }
   if (save) [layout,sidebar,split,controls,compact].forEach((input,i)=>
-    remember(input.id+"."+theme.value,values[i]));
+    remember(input.id,values[i]));
 }
 function loadLayout(values,save=false) {
   [layout.value,sidebar.value,split.value,controls.value,compact.checked] = values;
@@ -967,21 +985,16 @@ function typography() {
   root.style.fontFamily = fontFamily(font.value);
   root.style.fontSize = scale.value+"px";
   $("#pixels").value = scale.value+" px";
-  remember("font."+theme.value,font.value);
-  remember("size."+theme.value,scale.value);
+  remember("font",font.value);
+  remember("size",scale.value);
 }
 function applyTheme() {
   const palette = themes[theme.selectedIndex];
   for (const [name,mini] of previews) mini.parentElement.setAttribute("aria-pressed",String(name===theme.value));
-  loadLayout(layoutValues(theme.value));
   root.classList.toggle("dark",!palette[8]);
   ["bg","paper","side","active","top","profile","accent"].forEach((key,i)=>{
     root.style.setProperty("--"+key,"#"+palette[i+1]);
   });
-  const family = preference("font."+theme.value);
-  font.value = fonts.includes(family) ? family : fonts[0];
-  scale.value = preference("size."+theme.value) || "15";
-  typography();
   remember("theme",theme.value);
 }
 theme.value = preference("theme") || (preference("dark")==="false" ? "Papier":"Petrol");
@@ -993,5 +1006,10 @@ $("#resetFont").onclick = ()=>{
   scale.value = "15";
   typography();
 };
+adoptViewSettings(theme.value);
+loadLayout(layoutValues());
+font.value = fonts.includes(preference("font")) ? preference("font") : fonts[0];
+scale.value = preference("size") || "15";
+typography();
 applyTheme();
 start();
