@@ -116,7 +116,7 @@ Beim ersten Start von 1.18.0 teilt die App ein vorhandenes Archiv (`archiv.sqlit
 
 ## Updates
 
-Die Updateroutine stammt aus SuperPyBackup. Die App prüft beim Start und danach alle 12 Stunden, ob es auf GitHub (2xlc-cloud/SuperMailArchiv) eine neuere Release gibt. Abschalten lässt sich das unter **Einstellungen → Updates**. Beim Prüfen wird nie etwas heruntergeladen. Eine neue Version meldet die App einmal je Version in der Statuszeile und, wenn das Fenster verborgen ist, neben der Uhr.
+Die Updateroutine stammt aus SuperPyBackup. Die App prüft beim Start und danach alle 12 Stunden, ob es auf GitHub (2xlc-cloud/SuperNMail) eine neuere Release gibt. Abschalten lässt sich das unter **Einstellungen → Updates**. Beim Prüfen wird nie etwas heruntergeladen. Eine neue Version meldet die App einmal je Version in der Statuszeile und, wenn das Fenster verborgen ist, neben der Uhr.
 
 **Update installieren …** lädt die neue Version erst nach Bestätigung herunter und installiert sie nur, wenn alle Prüfungen bestehen:
 
@@ -167,6 +167,6 @@ python build_exe.py
 gh release create v1.23.0 dist\SuperNMail.exe dist\SuperNMailArchiv.exe dist\SuperMailBackup.exe dist\SHA256SUMS.txt dist\SHA256SUMS.txt.sig --title "SuperNMail 1.23.0"
 ~~~
 
-**Umbenennung (1.36.0):** Bis Version 1.35.0 hieß das Programm SuperNMailArchiv. Releases enthalten es deshalb auch unter diesem Namen, und installierte Kopien behalten ihren Dateinamen. Ein Autostart-Eintrag wird auf den neuen Namen umgestellt. Daten und Einstellungen bleiben in `%LOCALAPPDATA%\MailArchiv`; ältere Sicherungen lassen sich weiter wiederherstellen. Das GitHub-Repository soll später `SuperNMail` heißen: Installationen ab 1.36.0 nehmen Downloads von beiden Namen an, ältere müssen vorher aktualisiert sein.
+**Umbenennung (1.36.0):** Bis Version 1.35.0 hieß das Programm SuperNMailArchiv. Releases enthalten es deshalb auch unter diesem Namen, und installierte Kopien behalten ihren Dateinamen. Ein Autostart-Eintrag wird auf den neuen Namen umgestellt. Daten und Einstellungen bleiben in `%LOCALAPPDATA%\MailArchiv`; ältere Sicherungen lassen sich weiter wiederherstellen. Seit 1.36.1 heißt auch das GitHub-Repository `SuperNMail`. Installationen vor 1.36.0 nehmen von dort keine Updates an und müssen einmal von Hand ersetzt werden.
 
 **Umbenennung (1.23.0):** Bis Version 1.22.0 hieß das Programm SuperMailBackup. Installierte ältere Versionen suchen ihr Update unter dem Namen `SuperMailBackup.exe` und behalten diesen Dateinamen auch danach. Darum enthält jede Release das Programm unter beiden Namen; `SHA256SUMS.txt` führt beide (gleiche Prüfsumme). Ein Autostart-Eintrag unter dem alten Namen wird beim Start auf den neuen Namen umgestellt. Interne Kennungen bleiben absichtlich beim alten Namen: das Fenster für die Einzelinstanz-Prüfung (eine ältere Instanz wird weiter erkannt), die Kopfzeile `X-SuperMailBackup-Resent` und der Ordner `%LOCALAPPDATA%\MailArchiv` mit Archiv und Einstellungen. 

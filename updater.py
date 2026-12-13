@@ -34,9 +34,7 @@ from urllib.parse import urlparse
 import ed25519
 from app_info import APP_NAME, LEGACY_NAMES, VERSION_TEXT
 
-REPOSITORY = "2xlc-cloud/SuperMailArchiv"
-# The name the repository is going to get: GitHub redirects the old address, but download links then carry this one.
-RENAMED_REPOSITORY = "2xlc-cloud/SuperNMail"
+REPOSITORY = "2xlc-cloud/SuperNMail"
 API_URL = "https://api.github.com"
 # Installs from before a renaming still hold the EXE under an earlier name; it is updated under that name.
 ASSETS = tuple(f"{name}.exe" for name in (APP_NAME, *LEGACY_NAMES))
@@ -123,10 +121,9 @@ def latest_release(fetch=default_fetch, api_url=API_URL, repository=REPOSITORY):
             assets[name] = {"url": url, "size": size}
     except (ValueError, KeyError, TypeError) as error:
         raise UpdateError(f"Unerwartete Antwort der Update-Quelle: {error}") from error
-    names = (repository, RENAMED_REPOSITORY) if repository == REPOSITORY else (repository,)
-    prefixes = tuple(f"{_web_base(api_url)}/{name}/releases/download/" for name in names)
+    prefix = f"{_web_base(api_url)}/{repository}/releases/download/"
     for asset in assets.values():
-        if not str(asset["url"]).startswith(prefixes):
+        if not str(asset["url"]).startswith(prefix):
             raise UpdateError(f"Download-Adresse gehört nicht zum Repository {repository}: {asset['url']}")
     return UpdateInfo(version=tag.lstrip("v"), tag=tag, assets=assets, page=str(data.get("html_url", "")))
 
