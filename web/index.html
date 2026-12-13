@@ -73,8 +73,16 @@
   </form>
 </dialog>
 <dialog id="prefs"><h2>Ansicht</h2>
+  <label for="theme">Design</label>
+  <select id="theme"></select>
+  <label for="font">Schriftart</label>
+  <select id="font"></select>
+  <label for="scale">Schriftgröße · <output id="pixels" for="scale"></output></label>
+  <input id="scale" type="range" min="12" max="24" step="1">
+  <div id="preview"><b>Neue Nachricht</b><br>So liest sich dein Text im Postfach.</div>
+  <button id="resetFont">Schrift zurücksetzen</button>
   <label><input id="compact" type="checkbox"> Kompakte Nachrichtenliste</label>
-  <label><input id="dark" type="checkbox" checked> Dunkles Design</label>
+
   <label><input id="auto" type="checkbox"> Erste Archivnachricht automatisch öffnen</label>
   <button class="primary">Fertig</button>
 </dialog>

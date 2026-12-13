@@ -452,12 +452,12 @@ $("#menu").onclick = ()=>{
 };
 $("#back").onclick = ()=>main.classList.remove("reading");
 $("#settings").onclick = ()=>$("#prefs").showModal();
-$("#prefs button").onclick = ()=>$("#prefs").close();
+$("#prefs .primary").onclick = ()=>$("#prefs").close();
 $("#full").onclick = async ()=>{
   try { if (document.fullscreenElement) await document.exitFullscreen(); else await main.requestFullscreen(); }
   catch { alert("Vollbild ist in diesem Browser nicht verfügbar."); }
 };
-for (const id of ["compact","dark","auto"]) {
+for (const id of ["compact","auto"]) {
   const n = $("#"+id);
   let saved = null;
   try { saved = localStorage.getItem("view."+id); } catch {}
@@ -469,4 +469,77 @@ for (const id of ["compact","dark","auto"]) {
   };
 }
 
+// Name, background, message, sidebar, selection, header, profile, accent, light mode
+const themes = [
+  ["Petrol","172024","20282b","273336","314747","285657","356565","9cd8d0"],
+  ["Mitternacht","090f20","101931","19243c","213760","193765","274579","9bc5ff"],
+  ["Graphit","141414","202020","292929","3c3c3c","353535","484848","dedede"],
+  ["Nordlicht","101922","192a35","213743","25505a","17535a","24626a","7ff2dc"],
+  ["Nebelblau","171e28","212d3e","28374b","364d66","344f70","425e80","b9dafe"],
+  ["Tannenwald","101c18","192920","20352b","304d3c","23513c","316149","9be5b6"],
+  ["Moos","191e14","252c1c","303825","424e31","45572b","536537","cde88b"],
+  ["Aubergine","1b1220","281c30","35243e","503357","553261","693e77","edbbff"],
+  ["Lavendel","18162a","24213b","302d49","454068","494179","59518b","ccc4ff"],
+  ["Bordeaux","200f17","301a22","3a222e","542f41","6b253e","81384f","ffaec7"],
+  ["Kupfer","211713","2f221c","3d2c24","53392c","703d26","824c32","ffbd93"],
+  ["Espresso","191411","28201b","362b23","4a3c30","533b2a","694d39","e9c599"],
+  ["Bernstein","1e1a12","2b261b","38301f","4c4026","65501e","76602c","ffda76"],
+  ["Ozean","071a26","0e2838","123447","174960","075077","155e84","84dfff"],
+  ["Kobalt","0d1226","171e37","212a48","2c4070","23479a","3259ad","93bbff"],
+  ["Koralle","211619","302124","3b292c","523637","763632","89443f","ffafa2"],
+  ["Schwarz","000000","080808","111111","242424","151515","222222","ffffff"],
+  ["Papier","eeeeee","ffffff","e2e2e2","e4efee","396d6d","457676","265e5e",true],
+  ["Porzellan","e4ecf7","ffffff","d7e4f6","c4dbfc","234573","315589","204780",true],
+  ["Sand","f2eade","fffcf5","eae0cb","e4d3b2","604834","73583f","654124",true]
+];
+const fonts = ["Segoe UI","Arial","Calibri","Verdana","Tahoma","Trebuchet MS","Georgia","Times New Roman","Consolas","Courier New","Systemschrift"];
+const root = document.documentElement;
+const theme = $("#theme"), font = $("#font"), scale = $("#scale");
+function preference(key) {
+  try { return localStorage.getItem("view."+key); } catch { return null; }
+}
+function remember(key,value) {
+  try { localStorage.setItem("view."+key,value); } catch {}
+}
+for (const [name] of themes) theme.add(new Option(name,name));
+for (const name of fonts) {
+  const option = new Option(name,name);
+  option.style.fontFamily = fontFamily(name);
+  font.add(option);
+}
+function fontFamily(name) {
+  if (name === "Systemschrift") return "system-ui,sans-serif";
+  const fallback = ["Georgia","Times New Roman"].includes(name) ? "serif" :
+    ["Consolas","Courier New"].includes(name) ? "monospace" : "sans-serif";
+  return '"'+name+'",'+fallback;
+}
+function typography() {
+  root.style.fontFamily = fontFamily(font.value);
+  root.style.fontSize = scale.value+"px";
+  $("#pixels").value = scale.value+" px";
+  remember("font."+theme.value,font.value);
+  remember("size."+theme.value,scale.value);
+}
+function applyTheme() {
+  const palette = themes[theme.selectedIndex];
+  root.classList.toggle("dark",!palette[8]);
+  ["bg","paper","side","active","top","profile","accent"].forEach((key,i)=>{
+    root.style.setProperty("--"+key,"#"+palette[i+1]);
+  });
+  const family = preference("font."+theme.value);
+  font.value = fonts.includes(family) ? family : fonts[0];
+  scale.value = preference("size."+theme.value) || "15";
+  typography();
+  remember("theme",theme.value);
+}
+theme.value = preference("theme") || (preference("dark")==="false" ? "Papier":"Petrol");
+if (theme.selectedIndex < 0) theme.selectedIndex = 0;
+theme.onchange = applyTheme;
+font.onchange = scale.oninput = typography;
+$("#resetFont").onclick = ()=>{
+  font.selectedIndex = 0;
+  scale.value = "15";
+  typography();
+};
+applyTheme();
 start();
