@@ -150,7 +150,7 @@ class Request(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
-                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; frame-src 'self' blob:; "
                          "object-src 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
         if cookie is not None:

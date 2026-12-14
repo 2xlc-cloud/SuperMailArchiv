@@ -567,6 +567,40 @@ async function download(key,name,index) {
     setTimeout(() => URL.revokeObjectURL(link.href),60000);
   } catch (e) { toast(e.message); }
 }
+// Only PDF and pixel images are shown in the page. The type comes from this list, never from the mail,
+// so that an attachment cannot pass itself off as a web page.
+const previewTypes = {pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",
+  gif:"image/gif",webp:"image/webp",bmp:"image/bmp"};
+function previewType(name) {
+  const type = previewTypes[name.split(".").pop().toLowerCase()];
+  // Most phone browsers cannot show a PDF inside a page.
+  return type === "application/pdf" && navigator.pdfViewerEnabled === false ? undefined : type;
+}
+const previewDialog = $("#preview");
+let previewUrl = "";
+async function preview(key,name,index) {
+  try {
+    const blob = await request("/file",{...locationArgs(),key,index},true);
+    const type = previewType(name);
+    closePreview();
+    previewUrl = URL.createObjectURL(new Blob([blob],{type}));
+    const view = element(type === "application/pdf" ? "iframe":"img","");
+    view.src = previewUrl;
+    view[view.tagName === "IMG" ? "alt":"title"] = name;
+    $("#previewName").textContent = name;
+    $("#previewBody").replaceChildren(view);
+    $("#previewSave").onclick = ()=>download(key,name,index);
+    previewDialog.showModal();
+  } catch (e) { toast(e.message); }
+}
+function closePreview() {
+  if (previewDialog.open) previewDialog.close();
+  $("#previewBody").replaceChildren();
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = "";
+}
+$("#previewClose").onclick = closePreview;
+previewDialog.addEventListener("cancel",e=>{ e.preventDefault(); closePreview(); });
 // Keep the same iframe and message actions when switching modes. Moving the
 // iframe to another container would reload it and request remote images again.
 const mailDialog = $("#mailDialog");
@@ -659,7 +693,8 @@ async function openMail(m,row) {
     }
     actions.append(button("Maximieren",maximizeMail,"maximizeMail"),
       button("Drucken",()=>window.print()),button("↓ Original (.eml)",()=>download(m.key,m.key+".eml")));
-    mail.files.forEach((name,i)=>reader.append(button("↓ "+name,()=>download(m.key,name,i))));
+    mail.files.forEach((name,i)=>reader.append(previewType(name) ?
+      button("Ansehen: "+name,()=>preview(m.key,name,i)) : button("↓ "+name,()=>download(m.key,name,i))));
     const body = element("div",mail.body || "(Kein Nachrichtentext)","body");
     reader.append(body);
     if (mail.html?.trim()) {
