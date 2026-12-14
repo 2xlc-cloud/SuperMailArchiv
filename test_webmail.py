@@ -194,6 +194,20 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(moved, numbers)
         self.post(dict(action="expunge", folder="INBOX", all=True), 400)
 
+    def test_spam_mark(self):
+        head = (b"Subject: x\r\nX-Spamd-Result: default: False [7.20 / 15.00];\r\n R_BAD(3.00)\r\n\r\n")
+
+        def uid(action, *args):
+            if action in ("SORT", "SEARCH"):
+                return "OK", [b"1"]
+            self.assertIn("X-SPAMD-RESULT", args[1])
+            return "OK", [(b"1 (UID 1 FLAGS () RFC822.SIZE 10 BODY[HEADER] {9}", head), b")"]
+        self.client.uid.side_effect = uid
+        path = "/list?live=1&account=Konto-2%231&folder=INBOX"
+        self.assertEqual(self.fixture.get(path)["rows"][0]["spam"], "Spamverdacht: 7,2 Punkte")
+        with patch.object(self.server, "spam_threshold", return_value=8):
+            self.assertEqual(self.fixture.get(path)["rows"][0]["spam"], "")
+
     def test_live(self):
         get = self.fixture.get
         self.assertEqual(get("/tree?live=1&account=Konto-2%231")["folders"][0][-1], 1)

@@ -279,3 +279,6 @@ section{overflow:auto}
 .sizer[hidden]{display:none}
 .avatarTools{display:flex;flex-wrap:wrap;gap:6px}
 @media print{.sizer{display:none}}
+.spamMark{flex:none;margin-right:4px;color:#d98a00}
+.spamNote{color:#d98a00}
+.spamMark + .cut{margin-right:auto}

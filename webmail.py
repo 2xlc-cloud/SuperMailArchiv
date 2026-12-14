@@ -10,7 +10,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
-from archive import LIST_LINE, _connect_imap, mailbox_argument, parse_folder_list, safe_parse_mail, search_words
+from archive import LIST_LINE, _connect_imap, mailbox_argument, parse_folder_list, safe_parse_mail, search_words, spam_info
 
 
 class MailError(Exception):
@@ -192,7 +192,21 @@ def server_matches(client, uids, words):
     return found
 
 
-def list_page(client, args, limit, lookup=None):
+def spam_note(score, flag, dmarc_fail, threshold, reasons=()):
+    """Why a mail is suspicious, from the server's rating; empty if it is not."""
+    if not (flag or dmarc_fail or (score is not None and score >= threshold)):
+        return ""
+    parts = []
+    if score is not None:
+        parts.append(f"{score:.1f}".replace(".", ",") + " Punkte")
+    if flag:
+        parts.append("vom Server als Spam markiert")
+    if dmarc_fail:
+        parts.append("Absender nicht bestätigt (DMARC fail)")
+    return "Spamverdacht: " + ", ".join(parts) + (" · " + ", ".join(reasons) if reasons else "")
+
+
+def list_page(client, args, limit, lookup=None, threshold=5):
     """lookup(validity, words) gives the archive's matches and all archived numbers of the folder."""
     validity = select(client, args["folder"])
     start = int(args.get("offset", 0))
@@ -234,12 +248,16 @@ def list_page(client, args, limit, lookup=None):
     page = [int(i) for i in ids[start:start + limit]]
     rows = {}
     if page:
-        fields = "(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM TO SUBJECT CONTENT-TYPE)])"
+        fields = ("(UID FLAGS RFC822.SIZE BODY.PEEK[HEADER.FIELDS (DATE FROM TO SUBJECT CONTENT-TYPE "
+                  "X-SPAMD-RESULT X-SPAM-STATUS X-SPAM-SCORE X-RSPAMD-SCORE X-SPAM-FLAG "
+                  "X-MS-EXCHANGE-ORGANIZATION-SCL AUTHENTICATION-RESULTS)])")
         for meta, raw in fetch_parts(checked(client.uid("FETCH", ",".join(map(str, page)), fields))):
             uid = number(meta, b"UID")
             flags = imaplib.ParseFlags(meta.lower().replace(b"flags (", b"FLAGS ("))
             sender, recipient, subject, sent, _ = safe_parse_mail(raw, 0)
-            rows[uid] = dict(key=f"{validity}:{uid}", sender=sender, recipient=recipient, subject=subject,
+            rating = spam_info(raw)
+            rows[uid] = dict(spam=spam_note(rating["score"], rating["flag"], rating["dmarc_fail"], threshold),
+                             key=f"{validity}:{uid}", sender=sender, recipient=recipient, subject=subject,
                              sent=sent, size=number(meta, b"RFC822\\.SIZE"), unread=b"\\seen" not in flags,
                              flagged=b"\\flagged" in flags, has_attachments=b"multipart/mixed" in raw.lower())
     return dict(total=len(ids), more=start + limit < len(ids), rows=[rows[i] for i in page if i in rows])

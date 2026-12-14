@@ -322,6 +322,12 @@ function mailRow(m,role) {
   const detail = element("span","","details");
   const from = live && ["sent","drafts"].includes(role) ? m.recipient : m.sender;
   const top = element("span","","line"), bottom = element("span","","line");
+  if (m.spam) {
+    const mark = element("span","⚠","spamMark");
+    mark.title = m.spam;
+    mark.setAttribute("aria-label",m.spam);
+    top.append(mark);
+  }
   top.append(element("span",rowTitle(m) + (from || "Unbekannt").replace(/\s*<[^>]+>$/,"").replace(/^"|"$/g,"") || from,"cut"),element("time",date(m.sent)));
   bottom.append(element("span",(m.has_attachments ? "📎 ":"") + (m.subject || "(Ohne Betreff)"),"cut"),element("small",size(m.size)));
   detail.append(top,bottom);
@@ -447,6 +453,15 @@ function trashFolder() {
   const depth = f => f[1] ? f[0].split(f[1]).length : 1;
   return box.folders?.filter(f=>f[2]==="trash").sort((a,b)=>depth(a)-depth(b))[0]?.[0];
 }
+// The server learns from mail moved into or out of the spam folder (Mailcow does so by default).
+function spamAction() {
+  const role = box.folders?.find(f=>f[0]===folder)?.[2];
+  if (!box.movable || ["sent","drafts","trash"].includes(role)) return null;
+  if (role === "junk") return {label:"Kein Spam",target:"INBOX"};
+  const depth = f => f[1] ? f[0].split(f[1]).length : 1;
+  const junk = box.folders.filter(f=>f[2]==="junk").sort((a,b)=>depth(a)-depth(b))[0]?.[0];
+  return junk ? {label:"Als Spam",target:junk} : null;
+}
 function updateSelection() {
   const list = [...rows.querySelectorAll(".row")];
   for (const row of list) {
@@ -465,6 +480,9 @@ function updateSelection() {
   for (const [name] of box.folders) if (name !== folder) move.add(new Option(folderName(name),name));
   move.hidden = !box.movable;
   $("#selTrash").hidden = !box.movable || !trash || trash === folder;
+  const spam = spamAction();
+  $("#selSpam").hidden = !spam;
+  $("#selSpam").textContent = spam?.label || "";
 }
 function select(row,range) {
   whole = false;
@@ -531,6 +549,7 @@ $("#selRead").onclick = ()=>changeSelected("seen",true);
 $("#selUnread").onclick = ()=>changeSelected("seen",false);
 $("#selMove").onchange = e=>{ if (e.target.value) changeSelected("move",true,e.target.value); };
 $("#selTrash").onclick = trashSelected;
+$("#selSpam").onclick = ()=>{ const spam = spamAction(); if (spam) changeSelected("move",true,spam.target); };
 document.addEventListener("keydown",e=>{
   if (!live || e.target.closest("input,textarea,select,dialog,[contenteditable]")) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); selectAll(); }
@@ -581,6 +600,7 @@ async function openMail(m,row) {
     const actions = element("div","","actions");
     reader.replaceChildren(element("h2",mail.subject || "(Ohne Betreff)"),
       element("b",mail.sender),element("p","An "+mail.recipient));
+    if (mail.spam) reader.append(element("p","⚠ "+mail.spam,"spamNote"));
     if (mail.cc) reader.append(element("p","Cc "+mail.cc));
     const status = mail.archived === true ? "✓ Archiviert" :
       mail.archived === false ? "Nicht archiviert" : "Archivstatus unbekannt";
@@ -621,6 +641,8 @@ async function openMail(m,row) {
       const star = button(m.flagged ? "★ Markiert":"☆ Markieren",()=>change("star",!m.flagged));
       const seen = button(m.unread ? "Als gelesen":"Als ungelesen",()=>change("seen",m.unread));
       actions.append(star,seen);
+      const spam = spamAction();
+      if (spam) actions.append(button(spam.label,()=>change("move",true,spam.target)));
       if (box.movable) {
         const move = element("select","");
         move.add(new Option("Verschieben …",""));

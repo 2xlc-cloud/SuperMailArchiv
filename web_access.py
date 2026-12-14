@@ -21,8 +21,9 @@ from pathlib import Path
 from tkinter import ttk, messagebox, filedialog
 from urllib.parse import parse_qs, quote, urlsplit
 
-from archive import attachments_from, display_text, safe_parse_mail
-from webmail import Mailbox, MailError, list_page
+from archive import attachments_from, display_text, safe_parse_mail, spam_info
+from webmail import Mailbox, MailError, list_page, spam_note
+from settings import Settings
 from program_icon import png_logo
 from web_prefs import Preferences
 from web_auth import Auth, Locked, password_record, REMEMBERED
@@ -97,6 +98,7 @@ class Viewer(ThreadingHTTPServer):
         self.archive = archive
         self.shares = shares or {}
         self.preferences = Preferences(preferences)
+        self.data_folder = Path(preferences).parent if preferences else None
         self.auth = auth or Auth()
         # Only this PC itself may use the webmailer without a password.
         self.protected = not ipaddress.ip_address(host).is_loopback
@@ -106,6 +108,10 @@ class Viewer(ThreadingHTTPServer):
         scheme, standard = ("https", 443) if tls else ("http", 80)
         self.authority = host if self.server_port == standard else "%s:%d" % self.server_address
         self.url = scheme + "://" + self.authority + "/"
+
+    def spam_threshold(self):
+        """The limit chosen in the desktop app; read each time, so a change there applies at once."""
+        return Settings(self.data_folder)["spam_threshold"] if self.data_folder else 5
 
     def verify_request(self, request, client_address):
         request.settimeout(15)
@@ -295,7 +301,7 @@ class Request(BaseHTTPRequestHandler):
                             return archive.live_search(account, args["folder"], validity, words)
                         except (sqlite3.Error, OSError):
                             return None  # The server can still search.
-                    return self.result(list_page(client, args, PAGE, lookup))
+                    return self.result(list_page(client, args, PAGE, lookup, server.spam_threshold()))
             offset = int(args.get("offset", 0))
             query = args.get("q", "")
             if not 0 <= offset <= 10000000 or len(query) > 250 or len(query.split()) > 30:
@@ -304,15 +310,18 @@ class Request(BaseHTTPRequestHandler):
             if order not in ("date", "old", "sender", "subject", "size"):
                 raise ValueError
             counts = []
+            threshold = server.spam_threshold()
             rows = archive.find_mails(query, offset, PAGE + 1, account, args.get("folder"),
                                       "date" if order == "old" else order, order in ("date", "size"),
-                                      attachments_only=args.get("attach") == "1", only_suspicious=args.get("spam") == "1",
+                                      attachments_only=args.get("attach") == "1", only_suspicious=args.get("spam") == "1", threshold=threshold,
                                       since=int(args["since"]) if "since" in args else None,
                                       until=int(args["until"]) if "until" in args else None, counts=counts,
                                       allowed_keys=allowed)
             fields = ("key", "sender", "subject", "sent", "has_attachments", "size")
             return self.result(dict(total=sum(counts), more=len(rows) > PAGE,
-                                    rows=[{k: row[k] for k in fields} for row in rows[:PAGE]]))
+                                    rows=[dict({k: row[k] for k in fields}, spam=spam_note(
+                                        row["spam_score"], row["spam_flag"], row["dmarc_fail"], threshold))
+                                        for row in rows[:PAGE]]))
         if url.path not in ("/mail", "/file", "/eml"):
             return self.reply(404)
         key = args["key"]
@@ -354,7 +363,10 @@ class Request(BaseHTTPRequestHandler):
                 html = part.get_content()
         except (LookupError, UnicodeError, ValueError):
             pass
-        self.result(dict({k: mail[k] for k in fields}, body=display_text(raw) or mail["body"],
+        rating = spam_info(raw)
+        self.result(dict({k: mail[k] for k in fields}, spam=spam_note(
+                         rating["score"], rating["flag"], rating["dmarc_fail"], server.spam_threshold(),
+                         rating["reasons"]), body=display_text(raw) or mail["body"],
                          html=html, archived=archived, images=inline_images(headers) if html else {},
                          account=account if online else mail["account"],
                          cc=str(headers.get("Cc", "")), reply=str(headers.get("Reply-To", "")),
