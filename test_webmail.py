@@ -166,6 +166,15 @@ class LiveTests(unittest.TestCase):
                                     ("CHARSET", "UTF-8", "UID", "31", "TEXT")])
         self.assertNotIn("TEXT", asked[0][1])
 
+    def test_short_search_uses_headers(self):
+        path, _ = self.server.archive.account_place("Konto-2#1")
+        with closing(archive.connect(path)) as db, db:
+            db.execute("UPDATE mails SET body='zz nur im Text', subject='QX' || subject WHERE uid=1")
+            db.execute("UPDATE mails SET body='zz nur im Text' WHERE uid=2")
+        for query, total in (("qx", 1), ("zz", 0), ("nur", 2), ("zz+nur", 2)):
+            found = archive.find_mails(path, query.replace("+", " "))
+            self.assertEqual(len(found), total, query)
+
     def test_live(self):
         get = self.fixture.get
         self.assertEqual(get("/tree?live=1&account=Konto-2%231")["folders"][0][-1], 1)

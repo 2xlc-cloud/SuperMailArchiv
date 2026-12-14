@@ -858,6 +858,7 @@ def sender_address(sender):
 # Trigrams find any part of a word like the earlier search ("rechnung" in "Telefonrechnung"), ignoring case
 # and accents ("muller" finds "Müller"). Words shorter than three characters cannot use the index.
 SEARCH_TEXT = "mail_id || ' ' || subject || ' ' || sender || ' ' || recipient || ' ' || body"
+HEADER_TEXT = "subject || ' ' || sender || ' ' || recipient"
 
 
 def _create_search_index(db):
@@ -918,11 +919,16 @@ def _word_condition(words):
     # Indexed mails through the index; mails not yet indexed (index still being built) the slow way, but
     # with SQLite's own lower() so no Python code runs for every mail. Short words are checked the slow way
     # too, but only among the mails the index found.
-    def contains(selection):
-        return [f"instr(lower({SEARCH_TEXT}), ?) > 0" for _ in selection], [word.lower() for word in selection]
+    def contains(selection, text=SEARCH_TEXT):
+        return [f"instr(lower({text}), ?) > 0" for _ in selection], [word.lower() for word in selection]
 
-    upto = "(SELECT value FROM search_state WHERE name='upto')"
     match = fts_query(words)
+    if not match:
+        # One or two characters occur in almost every text, and reading all of them takes minutes on a
+        # large archive: such a search looks at sender, recipient and subject only.
+        sql, params = contains(words, HEADER_TEXT)
+        return f"({' AND '.join(sql)})", params
+    upto = "(SELECT value FROM search_state WHERE name='upto')"
     short_sql, short_params = contains([word for word in words if len(word) < 3])
     indexed = [f"id <= {upto}"] + ([f"id IN (SELECT rowid FROM mail_search WHERE mail_search MATCH ?)"]
                                    if match else []) + short_sql
