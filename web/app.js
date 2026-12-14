@@ -749,11 +749,36 @@ function formatMail(html, images, allowRemote, onBlocked) {
     const source = document.implementation.createHTMLDocument("");
     source.documentElement.innerHTML = html;
     renderMessage(doc,source,images,allowRemote,onBlocked);
+    // A mail may tie its height to the window (height:100%), which would keep the frame at its first
+    // size and cut the rest off. These rules come after the mail's own.
+    // Heights in parts of the window (vh) would let a frame that follows its content grow without end.
+    const steady = text => text.replace(/(\d*\.?\d+)[sld]?vh\b/gi,(_,part)=>part*6+"px");
+    for (const sheet of doc.querySelectorAll("style")) sheet.textContent = steady(sheet.textContent);
+    for (const node of doc.querySelectorAll("[style]")) node.setAttribute("style",steady(node.getAttribute("style")));
+    const fixed = doc.createElement("style");
+    fixed.textContent = "html,body{height:auto!important;min-height:0!important;max-height:none!important}" +
+      "body{display:flow-root!important;overflow:visible!important}";
+    doc.head.append(fixed);
+    // A mail wider than the window is scaled down as a whole instead of being cut off at the side.
+    function fit() {
+      const body = doc.body, style = body.style;
+      for (const name of ["width","max-width","zoom"]) style.removeProperty(name);
+      const room = doc.documentElement.clientWidth, width = body.scrollWidth;
+      if (width > body.clientWidth + 1) {
+        style.setProperty("width",width+"px","important");
+        style.setProperty("max-width",width+"px","important");
+        if (width > room) style.setProperty("zoom",String(room/width),"important");
+      }
+      const box = body.getBoundingClientRect(), zoom = Number(style.zoom) || 1;
+      const height = Math.ceil(Math.min(60000,Math.max(60,
+        Math.max(box.height,body.scrollHeight*zoom) + Math.max(0,box.top)*2)));
+      if (frame.height !== String(height)) frame.height = height;
+    }
     const resize = new ResizeObserver(()=>{
       if (!frame.isConnected) return resize.disconnect();
-      const height = Math.min(60000,Math.max(60,doc.body.offsetHeight + doc.body.offsetTop * 2));
-      if (frame.height !== String(height)) frame.height = height;
+      fit();
     });
+    resize.observe(doc.documentElement);
     resize.observe(doc.body);
     frame.contentWindow.addEventListener("pagehide",()=>resize.disconnect(),{once:true});
   };
