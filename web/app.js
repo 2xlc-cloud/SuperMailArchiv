@@ -348,7 +348,7 @@ $("#empty").onclick = ()=>{
   const run = async ()=>{
     try {
       const result = await request("/action",{...where,action:"empty"});
-      toast(count(result.deleted)+" Nachrichten endgültig gelöscht.");
+      toast((result.deleted === 1 ? "1 Nachricht":count(result.deleted)+" Nachrichten")+" endgültig gelöscht.");
     } catch (e) { toast(e.message); }
     emptying = null;
     if (live && account === where.account && folder === where.folder) refresh();

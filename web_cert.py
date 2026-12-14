@@ -109,7 +109,7 @@ def name(text):
 
 
 def when(seconds):
-    return tlv(0x18, time.strftime("%Y%m%d%H%M%SZ", time.gmtime(seconds)).encode())
+    return tlv(0x17, time.strftime("%y%m%d%H%M%SZ", time.gmtime(seconds)).encode())  # UTCTime: before 2050
 
 
 def extension(identifier, value, critical=False):

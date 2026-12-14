@@ -89,7 +89,7 @@ class ViewerTests(unittest.TestCase):
 
     def test_password(self):
         data = ["/profile", "/tree", "/list", "/prefs", "/mail?key=Konto-1:1", "/file?key=Konto-1:1&index=0",
-                "/eml?key=Konto-1:1", "/anything"]
+                "/eml?key=Konto-1:1", "/contacts", "/anything"]
         # Reachable from the network but no password yet: nothing is served.
         self.server.protected = True
         for path in data:
