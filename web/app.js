@@ -259,6 +259,88 @@ function filters() {
   $("#filter").classList.toggle("marked",!!Object.keys(options).length);
   return options;
 }
+const rowTitle = m => (m.flagged ? "★ ":"");
+function mailRow(m,role) {
+  rememberContacts(m.sender,m.recipient);
+  const row = button("",event => {
+    const check = event.target.closest(".check");
+    // On the phone every tap selects while multiple selection is on.
+    if (live && (check || event.ctrlKey || event.metaKey || event.shiftKey || multi && mobile.matches)) {
+      setMulti(true); select(row,event.shiftKey);
+    } else if (event.detail < 2) openMail(m,row);
+  },"row");
+  row.dataset.key = m.key;
+  row.mail = m;
+  row.ondblclick = event => { if (!selected.size && !event.target.closest(".check")) maximizeMail(); };
+  row.title = "Doppelklick zum maximierten Öffnen";
+  row.classList.toggle("unread",!!m.unread);
+  const detail = element("span","","details");
+  const from = live && ["sent","drafts"].includes(role) ? m.recipient : m.sender;
+  const top = element("span","","line"), bottom = element("span","","line");
+  top.append(element("span",rowTitle(m) + (from || "Unbekannt").replace(/\s*<[^>]+>$/,"").replace(/^"|"$/g,"") || from,"cut"),element("time",date(m.sent)));
+  bottom.append(element("span",(m.has_attachments ? "📎 ":"") + (m.subject || "(Ohne Betreff)"),"cut"),element("small",size(m.size)));
+  detail.append(top,bottom);
+  if (live) {
+    const check = element("span","","check");
+    check.title = "Auswählen (Umschalt für einen Bereich)";
+    row.append(check);
+  }
+  row.append(detail);
+  return row;
+}
+function showCounts(data) {
+  const n = data.rows.length;
+  $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
+  $("#range").textContent = n ? (offset+1)+" – "+(offset+n):"";
+  $("#next").disabled = !data.more;
+}
+const listArgs = () => ({...locationArgs(),...filters(),offset,q:query,sort:$("#sort").value});
+// New mail appears by itself. Rows that stay keep their element, so selection,
+// the open message and the scroll position are not disturbed.
+let shownList = 0, edits = 0, polling = false;
+function mergeList(data) {
+  const role = box.folders?.find(f=>f[0]===folder)?.[2];
+  const known = new Map([...rows.querySelectorAll(".row")].map(row=>[row.dataset.key,row]));
+  const keys = new Set(data.rows.map(m=>m.key));
+  for (const node of [...rows.children]) if (!keys.has(node.dataset.key)) node.remove();
+  data.rows.forEach((m,i) => {
+    let row = known.get(m.key);
+    if (row) {
+      const flagged = !!row.mail.flagged;
+      Object.assign(row.mail,m);
+      row.classList.toggle("unread",!!m.unread);
+      const name = row.querySelector(".cut");
+      if (flagged !== !!m.flagged) name.textContent = rowTitle(m)+name.textContent.replace(/^★ /,"");
+    } else row = mailRow(m,role);
+    if (rows.children[i] !== row) rows.insertBefore(row,rows.children[i] || null);
+  });
+  if (!data.rows.length) rows.append(element("p","Keine Nachrichten gefunden","empty"));
+  for (const key of selected) if (!keys.has(key)) selected.delete(key);
+  showCounts(data);
+}
+async function poll() {
+  if (polling || changing || document.hidden || main.hidden || !shownList || shownList !== listId) return;
+  polling = true;
+  const tree = treeId, list = listId, before = edits;
+  const stale = () => tree !== treeId || list !== listId || before !== edits || changing;
+  try {
+    const data = await request("/list",listArgs());
+    if (stale()) return;
+    const shown = [...rows.querySelectorAll(".row")].map(row=>row.dataset.key).join();
+    mergeList(data);
+    // Rebuilding the selection bar would close an open "move to" menu.
+    if (shown !== data.rows.map(m=>m.key).join()) updateSelection();
+    const folders = await request("/tree",{live:Number(live),account});
+    if (stale()) return;
+    if (JSON.stringify(folders) !== JSON.stringify(live ? box : accounts)) {
+      if (live) box = folders; else accounts = folders;
+      navigation();
+    }
+  } catch (e) {} // The next run tries again; the list on screen stays usable.
+  finally { polling = false; }
+}
+setInterval(poll,30000);
+document.addEventListener("visibilitychange",poll);
 async function loadList(start=0) {
   closeMailDialog();
   const id = ++listId;
@@ -271,41 +353,15 @@ async function loadList(start=0) {
   selected.clear(); anchor = null; updateSelection();
   rows.replaceChildren(element("p","Laden …","empty"));
   try {
-    const data = await request("/list",{...locationArgs(),...filters(),offset,q:query,sort:$("#sort").value});
+    const data = await request("/list",listArgs());
     if (id !== listId) return;
     rows.replaceChildren();
-    $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
+    shownList = id;
     const role = box.folders?.find(f=>f[0]===folder)?.[2];
-    for (const m of data.rows) {
-      rememberContacts(m.sender,m.recipient);
-      const row = button("",event => {
-        const check = event.target.closest(".check");
-        // On the phone every tap selects while multiple selection is on.
-        if (live && (check || event.ctrlKey || event.metaKey || event.shiftKey || multi && mobile.matches)) {
-          setMulti(true); select(row,event.shiftKey);
-        } else if (event.detail < 2) openMail(m,row);
-      },"row");
-      row.dataset.key = m.key;
-      row.ondblclick = event => { if (!selected.size && !event.target.closest(".check")) maximizeMail(); };
-      row.title = "Doppelklick zum maximierten Öffnen";
-      row.classList.toggle("unread",!!m.unread);
-      const detail = element("span","","details");
-      const from = live && ["sent","drafts"].includes(role) ? m.recipient : m.sender;
-      const top = element("span","","line"), bottom = element("span","","line");
-      top.append(element("span",(m.flagged ? "★ ":"") + (from || "Unbekannt").replace(/\s*<[^>]+>$/,"").replace(/^"|"$/g,"") || from,"cut"),element("time",date(m.sent)));
-      bottom.append(element("span",(m.has_attachments ? "📎 ":"") + (m.subject || "(Ohne Betreff)"),"cut"),element("small",size(m.size)));
-      detail.append(top,bottom);
-      if (live) {
-        const check = element("span","","check");
-        check.title = "Auswählen (Umschalt für einen Bereich)";
-        row.append(check);
-      }
-      row.append(detail); rows.append(row);
-    }
+    for (const m of data.rows) rows.append(mailRow(m,role));
     const n = data.rows.length;
     if (!n) rows.append(element("p","Keine Nachrichten gefunden","empty"));
-    $("#range").textContent = n ? (offset+1)+" – "+(offset+n):"";
-    $("#next").disabled = !data.more;
+    showCounts(data);
     if (n && !mobile.matches && $("#auto").checked && !live) rows.firstChild.click();
   } catch (e) {
     if (id === listId) rows.replaceChildren(element("p",e.message,"empty"));
@@ -448,12 +504,15 @@ async function openMail(m,row) {
       }
     }
     if (live) {
-      const current = box.folders.find(f=>f[0]===folder);
+      let current = box.folders.find(f=>f[0]===folder);
       if (current?.[2] === "drafts") actions.prepend(button("Entwurf öffnen",()=>compose(mail,"draft",args)));
       async function change(action,value,target) {
         try {
+          edits++;
           await request("/action",{...args,action,value,target});
+          edits++;
           if (id !== mailId) return;
+          current = box.folders.find(f=>f[0]===args.folder);
           if (action === "move") { toast("Verschoben nach "+folderName(target)+"."); refresh(); return; }
           if (action === "star") {
             m.flagged = value;
