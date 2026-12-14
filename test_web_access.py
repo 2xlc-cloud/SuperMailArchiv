@@ -8,10 +8,12 @@ from unittest.mock import patch
 from contextlib import closing
 from email.message import EmailMessage
 from http.client import HTTPConnection
+from pathlib import Path
 
 import archive
 from archive_set import ArchiveSet
 from web_access import Viewer, local, identity, WebAccess
+from web_prefs import Preferences
 
 
 class ViewerTests(unittest.TestCase):
@@ -47,6 +49,30 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(response.status, status, path)
             body = response.read()
             return json.loads(body) if response.getheader("Content-Type") == "application/json" else body
+
+    def test_shared_view_settings(self):
+        def post(body, status=200, origin=True):
+            with closing(HTTPConnection(*self.server.server_address, timeout=5)) as client:
+                headers = {"Content-Type": "application/json",
+                           "Origin": self.server.url[:-1] if origin else "http://example.org"}
+                client.request("POST", "/prefs", json.dumps(body), headers)
+                self.assertEqual(client.getresponse().status, status, body)
+
+        picture = "data:image/png;base64,iVBORw0KGgo="
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "webansicht.json"
+            self.server.preferences = Preferences(path)
+            self.assertEqual(self.get("/prefs"), {})
+            post({"theme": "Sand", "avatar.anna@example.org": picture})
+            post({"size": "17"})
+            post({"theme": "Moos"}, 403, origin=False)
+            for bad in ({"password": "x"}, {"theme": 1}, {"avatar.a": "https://example.org/x.png"}, []):
+                post(bad, 400)
+            expected = {"theme": "Sand", "size": "17", "avatar.anna@example.org": picture}
+            self.assertEqual(self.get("/prefs"), expected)
+            self.assertEqual(Preferences(path).read(), expected)
+        self.server.shares = {}
+        self.get("/prefs", 403)
 
     def test_web_files_survive_runtime_cleanup(self):
         with patch("web_access.__file__", r"C:\missing-runtime\web_access.py"):

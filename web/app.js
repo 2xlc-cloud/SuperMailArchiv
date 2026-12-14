@@ -53,7 +53,7 @@ function button(label,action,cls) {
   return n;
 }
 async function request(path,params={},binary=false) {
-  const post = path === "/action";
+  const post = path === "/action" || path === "/prefs" && Object.keys(params).length > 0;
   const headers = {};
   if (post) headers["Content-Type"] = "application/json";
   const response = await fetch(post ? path : path + "?" + new URLSearchParams(params), {
@@ -98,7 +98,7 @@ async function changeAvatar(file,owner) {
     // Centre crop to a square; small enough for the browser's storage.
     canvas.getContext("2d").drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,256,256);
     image.close();
-    localStorage.setItem("view.avatar."+owner,canvas.toDataURL("image/png"));
+    remember("avatar."+owner,canvas.toDataURL("image/png"));
     showAvatar(avatarOwner);
   } catch { toast("Bild nicht übernommen. Bitte eine PNG- oder JPG-Datei wählen."); }
 }
@@ -109,7 +109,7 @@ $("#avatarFile").onchange = e=>{
   e.target.value = "";
 };
 $("#avatarReset").onclick = ()=>{
-  try { localStorage.removeItem("view.avatar."+avatarOwner); } catch {}
+  remember("avatar."+avatarOwner,"");
   showAvatar(avatarOwner);
 };
 // The server list is ordered by role; put every folder below its real parent.
@@ -951,6 +951,7 @@ async function start() {
   try {
     profiles = await request("/profile");
     if (!profiles.length) throw Error("Keine Postfächer freigegeben.");
+    await syncSettings();
     $("#startup").hidden = true; main.hidden = false;
     const first = profiles.find(a=>a.sender);
     switchMode(first ? "live:"+first.key : "");
@@ -986,12 +987,8 @@ $("#full").onclick = async ()=>{
   try { if (document.fullscreenElement) await document.exitFullscreen(); else await main.requestFullscreen(); }
   catch { toast("Vollbild ist in diesem Browser nicht verfügbar."); }
 };
-for (const id of ["auto","showHtml","remoteImages"]) {
-  const input = $("#"+id);
-  const saved = preference(id);
-  if (saved !== null) input.checked = saved === "true";
-  input.onchange = ()=>remember(id,input.checked);
-}
+const checkboxes = ["auto","showHtml","remoteImages"];
+for (const id of checkboxes) $("#"+id).onchange = e=>remember(id,e.target.checked);
 
 // Name, background, message, sidebar, selection, header, profile, accent, light mode
 const themes = [
@@ -1049,12 +1046,65 @@ const themes = [
 const fonts = ["Segoe UI","Arial","Calibri","Verdana","Tahoma","Trebuchet MS","Georgia","Times New Roman","Consolas","Courier New","Systemschrift"];
 const root = document.documentElement;
 const theme = $("#theme"), font = $("#font"), scale = $("#scale");
+// The PC keeps the view settings, so every browser looks the same. The copy in
+// this browser is only used until they have arrived.
+const stored = new Map();
+let unsent = {}, sendTimer = 0, applying = false, synced = false;
 function preference(key) {
+  if (stored.has(key)) return stored.get(key);
   try { return localStorage.getItem("view."+key); } catch { return null; }
 }
-function remember(key,value) {
+function cache(key,value) {
+  stored.set(key,value);
   try { localStorage.setItem("view."+key,value); } catch {}
 }
+function remember(key,value) {
+  value = String(value);
+  if (preference(key) === value) return;
+  cache(key,value);
+  if (!applying) send(key,value);
+}
+function send(key,value) {
+  unsent[key] = value;
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(flush,500);
+}
+async function flush() {
+  const changes = unsent;
+  unsent = {};
+  try { await request("/prefs",changes); }
+  catch { unsent = {...changes,...unsent}; sendTimer = setTimeout(flush,15000); }
+}
+// Settings this browser already had are taken over once, if the PC has none for them.
+function localSettings() {
+  const defaults = {theme:"Petrol",font:"Segoe UI",size:"15",layout:"right",sidebar:"20",split:"38",
+    controls:"normal",compact:"false",multi:"false"};
+  for (const id of checkboxes) defaults[id] = String($("#"+id).defaultChecked);
+  const found = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i).replace(/^view\./,"");
+      const value = localStorage.getItem("view."+key);
+      if (key.startsWith("avatar.") || key in defaults && value !== defaults[key]) found[key] = value;
+    }
+  } catch {}
+  return found;
+}
+async function syncSettings() {
+  if (Object.keys(unsent).length) return;
+  let server;
+  try { server = await request("/prefs"); } catch { return; }
+  if (Object.keys(unsent).length) return;
+  if (!synced) {
+    for (const [key,value] of Object.entries(localSettings())) if (!(key in server)) send(key,value);
+    synced = true;
+  }
+  const changed = Object.entries(server).filter(([key,value])=>preference(key) !== value);
+  for (const [key,value] of Object.entries(server)) cache(key,value);
+  if (changed.length) applySettings();
+}
+document.addEventListener("visibilitychange",()=>{ if (!document.hidden && !main.hidden) syncSettings(); });
+window.addEventListener("focus",()=>{ if (!main.hidden) syncSettings(); });
 // Designs only set colours. Layout and font are the same for all of them.
 // Pane order, folder width (% of window), list share (% of remaining space), controls, compact rows.
 const defaultLayout = ["right",20,38,"normal",false];
@@ -1150,8 +1200,6 @@ function applyTheme() {
   });
   remember("theme",theme.value);
 }
-theme.value = preference("theme") || (preference("dark")==="false" ? "Papier":"Petrol");
-if (theme.selectedIndex < 0) theme.selectedIndex = 0;
 theme.onchange = applyTheme;
 font.onchange = scale.oninput = typography;
 $("#resetFont").onclick = ()=>{
@@ -1159,11 +1207,24 @@ $("#resetFont").onclick = ()=>{
   scale.value = "15";
   typography();
 };
-adoptViewSettings(theme.value);
-loadLayout(layoutValues());
-font.value = fonts.includes(preference("font")) ? preference("font") : fonts[0];
-scale.value = preference("size") || "15";
-typography();
-applyTheme();
-setMulti(preference("multi") === "true");
+function applySettings() {
+  applying = true;
+  theme.value = preference("theme") || (preference("dark")==="false" ? "Papier":"Petrol");
+  if (theme.selectedIndex < 0) theme.selectedIndex = 0;
+  adoptViewSettings(theme.value);
+  loadLayout(layoutValues());
+  font.value = fonts.includes(preference("font")) ? preference("font") : fonts[0];
+  scale.value = preference("size") || "15";
+  typography();
+  applyTheme();
+  const wanted = preference("multi") === "true";
+  if (wanted !== multi) setMulti(wanted);
+  for (const id of checkboxes) {
+    const saved = preference(id), input = $("#"+id);
+    input.checked = saved === null ? input.defaultChecked : saved === "true";
+  }
+  showAvatar(avatarOwner);
+  applying = false;
+}
+applySettings();
 start();

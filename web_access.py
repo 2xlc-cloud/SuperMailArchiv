@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from archive import attachments_from, display_text, safe_parse_mail
 from webmail import Mailbox, MailError, list_page
 from program_icon import png_logo
+from web_prefs import Preferences
 from protection import seal, unseal
 
 NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")))
@@ -86,11 +87,12 @@ def shared_accounts(archive, shares):
 class Viewer(ThreadingHTTPServer):
     allow_reuse_address = False
 
-    def __init__(self, archive, host, port, shares=None):
+    def __init__(self, archive, host, port, shares=None, preferences=None):
         if not local(host):
             raise ValueError("Bitte eine private IPv4-Adresse wählen.")
         self.archive = archive
         self.shares = shares or {}
+        self.preferences = Preferences(preferences)
         self.slots = threading.BoundedSemaphore(12)
         super().__init__((host, port), Request)
         self.authority = host if self.server_port == 80 else "%s:%d" % self.server_address
@@ -164,7 +166,7 @@ class Request(BaseHTTPRequestHandler):
             return self.reply(403)
         archive = server.archive
         if self.command == "POST":
-            if url.path != "/action" or self.headers.get("Content-Type") != "application/json":
+            if url.path not in ("/action", "/prefs") or self.headers.get("Content-Type") != "application/json":
                 return self.reply(403)
             if self.headers.get("Origin") != server.url[:-1]:
                 return self.reply(403)
@@ -172,7 +174,12 @@ class Request(BaseHTTPRequestHandler):
             if not 0 < length <= 30 * 1024 * 1024:
                 return self.reply(413)
             data = json.loads(self.rfile.read(length))
-            _, boxes = shared_accounts(archive, server.shares)
+            allowed, boxes = shared_accounts(archive, server.shares)
+            if url.path == "/prefs":
+                if not allowed:
+                    return self.reply(403)
+                server.preferences.update(data)
+                return self.result({})
             live = boxes.get(data.get("account"))
             if not live:
                 return self.reply(403)
@@ -184,6 +191,8 @@ class Request(BaseHTTPRequestHandler):
         if url.path == "/profile":
             return self.result([dict(key=k, name=a.user, host=a.host,
                                      sender=boxes[k].sender if k in boxes else None) for k, a in allowed.items()])
+        if url.path == "/prefs":
+            return self.result(server.preferences.read()) if allowed else self.reply(403)
         account = args.get("account")
         if account:
             check_key(account, "#")
@@ -342,7 +351,8 @@ class WebAccess:
             raise ValueError("Bitte mindestens ein Postfach auswählen.")
         if not 1 <= self.port <= 65535:
             raise ValueError("Bitte einen Port von 1 bis 65535 wählen.")
-        self.server = Viewer(self.archive, self.host, self.port, self.shares)
+        self.server = Viewer(self.archive, self.host, self.port, self.shares,
+                                 self.path.with_name("webansicht.json"))
         threading.Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
         self.caption.set("Web aktiv …")
 
