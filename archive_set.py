@@ -11,7 +11,9 @@ Keys used by the program:
 import heapq
 import re
 import sqlite3
+from collections import Counter
 from contextlib import closing
+from email.utils import getaddresses
 from itertools import islice
 from pathlib import Path
 
@@ -214,6 +216,25 @@ class ArchiveSet:
         merged = heapq.merge(*lists, key=lambda item: item[:4], reverse=descending)
         return [dict(item[4], key=self.mail_key(sources[item[2]][0], item[3]))
                 for item in islice(merged, offset, offset + limit)]
+
+    def rename_folder(self, key, old, new, delimiter):
+        path, account_id = self.account_place(key)
+        store.rename_folder(path, account_id, old, new, delimiter)
+
+    def contacts(self, allowed_keys, limit=1500):
+        """Addresses from the shared accounts' mails, the most frequent first."""
+        counts, names = Counter(), {}
+        for key in allowed_keys:
+            for row in store.contacts(*self.account_place(key)):
+                for name, address in getaddresses([row[0] or "", row[1] or ""]):
+                    if not re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", address):
+                        continue
+                    lower = address.lower()
+                    counts[lower] += 1
+                    name = re.sub(r'[<>",;\r\n]', " ", name).strip()
+                    if name and name.lower() != lower:
+                        names.setdefault(lower, f"{name} <{address}>")
+        return [names.get(address, address) for address, _ in counts.most_common(limit)]
 
     def is_archived(self, account_key, folder, live_key):
         """Use the same IMAP identity as the sync process, scoped to this account."""

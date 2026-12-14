@@ -173,6 +173,8 @@ function navigation() {
     nav.append(item);
     if (active) $("#scope").textContent = label;
   }
+  const unread = live && box.folders?.find(f=>f[0]==="INBOX")?.[4];
+  document.title = (unread ? "("+unread+") " : "")+"SuperNMail";
   if (!live) add("","Alle Nachrichten","archive",null);
   if (!current) {
     for (const a of accounts) add("",a.name,"person",sum(a),a.key);
@@ -190,7 +192,43 @@ function navigation() {
       add(name,label,role,live ? unread || "" : n,account,depth);
     });
   }
+  if (live && box.folders) {
+    const tools = element("div","","folderTools");
+    tools.append(button("＋ Neuer Ordner",()=>folderForm(false)));
+    const chosen = box.folders.find(f=>f[0]===folder);
+    if (chosen && !chosen[2] && folder !== "INBOX") tools.append(button("✎ Umbenennen",()=>folderForm(true)));
+    nav.append(tools);
+  }
 }
+function folderForm(rename) {
+  const dialog = $("#folderDialog"), parent = $("#folderParent"), name = $("#folderNewName");
+  const delimiter = box.folders.find(f=>f[0]===folder)?.[1];
+  dialog.dataset.rename = rename ? folder : "";
+  dialog.dataset.account = account;
+  $("#folderTitle").textContent = rename ? "Ordner umbenennen" : "Neuer Ordner";
+  $("#folderParentLabel").hidden = rename;
+  parent.replaceChildren(new Option("(oberste Ebene)",""));
+  for (const [path,separator] of box.folders) if (separator) parent.add(new Option(folderName(path),path));
+  name.value = rename ? (delimiter ? folder.split(delimiter).pop() : folder) : "";
+  $("#folderError").textContent = "";
+  dialog.showModal();
+  name.select();
+}
+$("#folderCancel").onclick = ()=>$("#folderDialog").close();
+$("#folderForm").onsubmit = async e=>{
+  e.preventDefault();
+  const dialog = $("#folderDialog"), old = dialog.dataset.rename, owner = dialog.dataset.account;
+  const data = {account:owner,name:$("#folderNewName").value};
+  if (old) Object.assign(data,{action:"renamefolder",folder:old});
+  else Object.assign(data,{action:"mkfolder",parent:$("#folderParent").value});
+  $("#folderSave").disabled = true;
+  try {
+    const result = await request("/action",data);
+    dialog.close();
+    if (live && account === owner) { if (result.renamed) folder = result.renamed[1]; refresh(); }
+  } catch (error) { $("#folderError").textContent = error.message; }
+  finally { $("#folderSave").disabled = false; }
+};
 function resetFilters() {
   for (const n of document.querySelectorAll("#filters input")) {
     if (n.type === "date") n.value = ""; else n.checked = false;
@@ -298,7 +336,28 @@ function showCounts(data) {
   $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
   $("#range").textContent = n ? (offset+1)+" – "+(offset+n):"";
   $("#next").disabled = !data.more;
+  const role = live && box.folders?.find(f=>f[0]===folder)?.[2];
+  $("#emptyBar").hidden = !["trash","junk"].includes(role) || !data.total || !!emptying;
+  $("#empty").textContent = role === "junk" ? "Spam leeren" : "Papierkorb leeren";
 }
+// Deleting is final: it starts after a moment, in which it can be taken back.
+let emptying = null;
+$("#empty").onclick = ()=>{
+  const where = locationArgs(), label = folderName(folder);
+  $("#emptyBar").hidden = true;
+  const run = async ()=>{
+    try {
+      const result = await request("/action",{...where,action:"empty"});
+      toast(count(result.deleted)+" Nachrichten endgültig gelöscht.");
+    } catch (e) { toast(e.message); }
+    emptying = null;
+    if (live && account === where.account && folder === where.folder) refresh();
+  };
+  emptying = setTimeout(run,8000);
+  toast("„"+label+"“ wird in 8 Sekunden endgültig geleert.","Rückgängig",()=>{
+    clearTimeout(emptying); emptying = null; loadList(offset);
+  });
+};
 const listArgs = () => ({...locationArgs(),...filters(),offset,q:query,sort:$("#sort").value});
 // New mail appears by itself. Rows that stay keep their element, so selection,
 // the open message and the scroll position are not disturbed.
@@ -324,17 +383,21 @@ function mergeList(data) {
   showCounts(data);
 }
 async function poll() {
-  if (polling || changing || document.hidden || main.hidden || !shownList || shownList !== listId) return;
+  if (polling || changing || main.hidden || !shownList || shownList !== listId) return;
+  // In the background only the folder counts matter, for the number in the tab title.
+  if (document.hidden && !live) return;
   polling = true;
   const tree = treeId, list = listId, before = edits;
   const stale = () => tree !== treeId || list !== listId || before !== edits || changing;
   try {
-    const data = await request("/list",listArgs());
-    if (stale()) return;
-    const shown = [...rows.querySelectorAll(".row")].map(row=>row.dataset.key).join();
-    mergeList(data);
-    // Rebuilding the selection bar would close an open "move to" menu.
-    if (shown !== data.rows.map(m=>m.key).join()) updateSelection();
+    if (!document.hidden) {
+      const data = await request("/list",listArgs());
+      if (stale()) return;
+      const shown = [...rows.querySelectorAll(".row")].map(row=>row.dataset.key).join();
+      mergeList(data);
+      // Rebuilding the selection bar would close an open "move to" menu.
+      if (shown !== data.rows.map(m=>m.key).join()) updateSelection();
+    }
     const folders = await request("/tree",{live:Number(live),account});
     if (stale()) return;
     if (JSON.stringify(folders) !== JSON.stringify(live ? box : accounts)) {
@@ -356,6 +419,7 @@ async function loadList(start=0) {
   $("#range").textContent = $("#total").textContent = "";
   reader.replaceChildren();
   selected.clear(); anchor = null; updateSelection();
+  $("#emptyBar").hidden = true;
   rows.replaceChildren(element("p","Laden …","empty"));
   try {
     const data = await request("/list",listArgs());
@@ -696,13 +760,62 @@ const addressOf = text => (text.match(/<([^<>]*)>\s*$/)?.[1] ?? text).trim();
 const validAddress = text => /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(addressOf(text));
 function rememberContacts(...lists) {
   for (const entry of lists.flatMap(splitAddresses)) {
-    if (validAddress(entry) && contacts.size < 500) contacts.set(addressOf(entry).toLowerCase(),entry);
+    if (validAddress(entry) && contacts.size < 2000) contacts.set(addressOf(entry).toLowerCase(),entry);
   }
+}
+async function loadContacts() {
+  try { rememberContacts(...await request("/contacts")); } catch {} // Loaded mails still give suggestions.
+  if (editor.open) fillContacts();
 }
 function fillContacts() {
   $("#contacts").replaceChildren(...[...contacts.values()].sort((a,b)=>a.localeCompare(b,"de")).map(value=>new Option(value,value)));
 }
-function changed() { dirty = true; }
+// The stored copy of the message being written. A new object for every message, so that a save
+// still under way cannot touch the next one.
+let draft = {ref:null,kept:false,saving:null};
+let version = 0, savedVersion = 0, autoTimer = 0, autoOff = false;
+function changed() { dirty = true; version++; scheduleSave(); }
+function scheduleSave() { if (!autoTimer) autoTimer = setTimeout(autosave,15000); }
+function newDraft() {
+  clearTimeout(autoTimer); autoTimer = 0;
+  draft = {ref:null,kept:false,saving:null};
+  version = savedVersion = 0;
+  $("#saved").textContent = "";
+}
+async function autosave() {
+  autoTimer = 0;
+  const current = draft;
+  if (autoOff || busy || current.saving || !dirty || version === savedVersion || !$("#from").value) return;
+  if (!$("#subject").value.trim() && !$("#body").value.trim()) return;
+  // Large attachments would be uploaded again and again.
+  if (attachments.reduce((s,f)=>s+f.size,0) > 5*1024*1024) return;
+  const account = $("#from").value, at = version;
+  const data = {account,action:"draft",reference,subject:$("#subject").value,body:$("#body").value};
+  for (const n of ["to","cc","bcc"]) data[n] = recipients[n].peek();
+  if (current.ref?.account === account) data.replace = current.ref;
+  current.saving = (async ()=>{
+    try {
+      data.files = await Promise.all(attachments.map(encode));
+      const result = await request("/action",data);
+      // Without a way to remove the old copy, one is enough.
+      if (result.draft) current.ref = {...result.draft,account}; else autoOff = true;
+      if (current !== draft) return;
+      savedVersion = at;
+      $("#saved").textContent = "Entwurf gespeichert "+new Date().toLocaleTimeString("de-DE",{timeStyle:"short"});
+    } catch {} // The next change tries again; nothing is lost in the editor.
+  })();
+  await current.saving;
+  current.saving = null;
+  if (current === draft && version !== savedVersion) scheduleSave();
+}
+// A discarded new message must not stay behind as a draft.
+async function dropDraft(current) {
+  await current.saving;
+  const old = current.ref;
+  if (!old || current.kept) return;
+  current.ref = null; savedVersion = -1;
+  try { await request("/action",{account:old.account,action:"discard",replace:old}); } catch {}
+}
 function recipientField(input) {
   let list = [];
   const box = input.parentElement;
@@ -743,6 +856,7 @@ function recipientField(input) {
   input.onblur = commit;
   box.onclick = e => { if (e.target === box) input.focus(); };
   return {
+    peek() { return [...list,...splitAddresses(input.value)].filter(validAddress).join(", "); },
     set(value) { list = splitAddresses(value); input.value = ""; render(); },
     get() { commit(); return list.join(", "); },
     invalid() { commit(); return list.filter(a=>!validAddress(a)); }
@@ -786,14 +900,18 @@ function openEditor(minimized=false) {
   if (minimized) editor.show(); else editor.showModal();
 }
 function closeEditor() {
-  editor.close(); form.reset(); attachments = []; dirty = false;
+  editor.close(); form.reset(); attachments = []; dirty = false; newDraft();
 }
 function discard() {
   if (busy) return;
   if (!dirty) return closeEditor();
   // The form keeps its content until the next message is started.
+  clearTimeout(autoTimer); autoTimer = 0;
   editor.close();
-  toast("Nachricht verworfen.","Wiederherstellen",()=>openEditor());
+  const kept = draft.kept && draft.ref;
+  toast(kept ? "Geschlossen. Der Entwurf bleibt erhalten." : "Nachricht verworfen.",
+    "Wiederherstellen",()=>{ openEditor(); changed(); });
+  dropDraft(draft);
 }
 function compose(mail,mode,args) {
   if (editor.open) {
@@ -803,6 +921,7 @@ function compose(mail,mode,args) {
     closeEditor();
   }
   form.reset();
+  newDraft();
   $("#toast").hidePopover();
   attachments = []; renderAttachments();
   $("#error").textContent = reference = "";
@@ -818,9 +937,11 @@ function compose(mail,mode,args) {
   from.onchange();
   if (mail) {
     rememberContacts(mail.sender,mail.recipient,mail.cc);
-    const forward = mode === "forward", draft = mode === "draft";
-    $("#subject").value = (draft ? "" : forward ? "Fwd: " : /^Re:/i.test(mail.subject) ? "" : "Re: ")+mail.subject;
-    if (draft) {
+    const forward = mode === "forward", fromDraft = mode === "draft";
+    $("#subject").value = (fromDraft ? "" : forward ? "Fwd: " : /^Re:/i.test(mail.subject) ? "" : "Re: ")+mail.subject;
+    if (fromDraft) {
+      // A formatted draft stays as it is: saving here would turn it into plain text.
+      if (!mail.html?.trim()) Object.assign(draft,{ref:{account:from.value,folder:args.folder,key:args.key},kept:true});
       for (const [name,value] of [["to",mail.recipient],["cc",mail.cc],["bcc",mail.bcc]]) recipients[name].set(value);
       $("#body").value = mail.body;
     } else {
@@ -860,7 +981,10 @@ async function copyAttachments(mail,args) {
     }
     attachments = items; renderAttachments();
     $("#error").textContent = "";
-  } catch (e) { $("#error").textContent = "Anhänge fehlen. "+e.message; }
+  } catch (e) {
+    draft.ref = null; // Keep the original, it still has the attachments.
+    $("#error").textContent = "Anhänge fehlen. "+e.message;
+  }
   finally { lock(false); }
 }
 function encode(file) {
@@ -905,7 +1029,10 @@ async function submit(action) {
   }
   lock(true);
   $("#error").textContent = action==="send" ? "Wird gesendet …":"Speichern …";
+  const current = draft;
   try {
+    await current.saving;
+    if (current.ref?.account === data.account) data.replace = current.ref;
     data.files = await Promise.all(attachments.map(encode));
     const result = await request("/action",data);
     rememberContacts(data.to,data.cc,data.bcc);
@@ -988,6 +1115,7 @@ async function start() {
     $("#startup").hidden = true; main.hidden = false;
     const first = profiles.find(a=>a.sender);
     switchMode(first ? "live:"+first.key : "");
+    loadContacts();
   } catch (err) {
     $("#notice").textContent = err.message;
     $("#retry").hidden = false;

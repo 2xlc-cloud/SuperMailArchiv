@@ -71,6 +71,78 @@ def special_folder(client, role):
     return min(candidates, key=lambda f: f[0].count(f[1]) if f[1] else 0)[0] if candidates else None
 
 
+def remove_draft(client, ref):
+    """Delete exactly one superseded draft. Never a plain EXPUNGE: that would also purge what others marked."""
+    if not isinstance(ref, dict) or not isinstance(ref.get("folder"), str):
+        raise ValueError
+    if "UIDPLUS" not in client.capabilities or not any(
+            f[0] == ref["folder"] and f[2] == "drafts" for f in folders(client)):
+        return
+    try:
+        uid = selected_uid(client, ref["folder"], ref.get("key"), True)
+    except MailError:
+        return  # The folder was renumbered: better keep a copy than delete the wrong message.
+    checked(client.uid("STORE", uid, "+FLAGS.SILENT", r"(\Deleted)"))
+    checked(client.uid("EXPUNGE", uid))
+
+
+def empty_folder(client, folder):
+    """Permanently delete everything in a trash or spam folder."""
+    if not any(f[0] == folder and f[2] in ("trash", "junk") for f in folders(client)):
+        raise ValueError
+    if "UIDPLUS" not in client.capabilities:
+        raise MailError("Der Server unterstützt kein gezieltes Löschen (UIDPLUS).")
+    select(client, folder, True)
+    uids = checked(client.uid("SEARCH", None, "ALL"))[0].split()
+    for start in range(0, len(uids), 500):
+        chunk = b",".join(uids[start:start + 500]).decode("ascii")
+        checked(client.uid("STORE", chunk, "+FLAGS.SILENT", r"(\Deleted)"))
+        checked(client.uid("EXPUNGE", chunk))
+    return len(uids)
+
+
+def folder_name(name, delimiter):
+    name = name.strip() if isinstance(name, str) else ""
+    if not 0 < len(name) <= 100 or any(ord(c) < 32 or c in "*%" for c in name) or (delimiter and delimiter in name):
+        raise MailError("Ungültiger Ordnername.")
+    return name
+
+
+def make_folder(client, name, parent):
+    existing = folders(client)
+    delimiter = next((f[1] for f in existing if f[0] == (parent or "INBOX")), None)
+    if parent and (not delimiter or not any(f[0] == parent for f in existing)):
+        raise MailError("Hier lässt sich kein Unterordner anlegen.")
+    name = folder_name(name, delimiter)
+    path = parent + delimiter + name if parent else name
+    if any(f[0].casefold() == path.casefold() for f in existing):
+        raise MailError("Diesen Ordner gibt es schon.")
+    checked(client.create(mailbox_argument(path)))
+    client.subscribe(mailbox_argument(path))
+    return path
+
+
+def rename_folder(client, folder, name):
+    """Returns (old, new, delimiter). Special folders and folders containing them keep their name."""
+    existing = folders(client)
+    found = next((f for f in existing if f[0] == folder), None)
+    if found is None:
+        raise MailError("Ordner nicht gefunden.")
+    delimiter = found[1]
+    below = [f for f in existing if delimiter and f[0].startswith(folder + delimiter)]
+    if folder == "INBOX" or any(f[2] for f in [found, *below]):
+        raise MailError("Standardordner und Ordner, die welche enthalten, lassen sich nicht umbenennen.")
+    name = folder_name(name, delimiter)
+    parent = folder.rpartition(delimiter)[0] if delimiter else ""
+    path = parent + delimiter + name if parent else name
+    if path == folder or any(f[0].casefold() == path.casefold() and f[0] != folder for f in existing):
+        raise MailError("Diesen Ordner gibt es schon.")
+    checked(client.rename(mailbox_argument(folder), mailbox_argument(path)))
+    client.unsubscribe(mailbox_argument(folder))
+    client.subscribe(mailbox_argument(path))
+    return folder, path, delimiter
+
+
 def quota(client):
     if "QUOTA" in client.capabilities:
         try:
@@ -201,8 +273,14 @@ class Mailbox:
         raise MailError("Nachricht nicht mehr vorhanden. Bitte aktualisieren.")
 
     def change(self, data):
-        folder = data["folder"]
+        folder = data.get("folder")
         with self.connect() as client:
+            if data["action"] == "empty":
+                return dict(deleted=empty_folder(client, folder))
+            if data["action"] == "mkfolder":
+                return dict(folder=make_folder(client, data["name"], data.get("parent")))
+            if data["action"] == "renamefolder":
+                return dict(renamed=rename_folder(client, folder, data["name"]))
             # One message ("key") or a selection ("keys"), handled with a single command.
             keys = data["keys"] if "keys" in data else [data["key"]]
             uid = ",".join(selected_uids(client, folder, keys, True))
@@ -224,14 +302,33 @@ class Mailbox:
             if not target:
                 raise MailError("Passender IMAP-Ordner fehlt.")
             flags = r"(\Draft \Seen)" if role == "drafts" else r"(\Seen)"
-            checked(client.append(mailbox_argument(target), flags, None, raw))
+            answer = checked(client.append(mailbox_argument(target), flags, None, raw))
+        return target, answer
+
+    def save_draft(self, raw, replace):
+        """Store the new version first, then remove the old one; returns where the new one is."""
+        target, answer = self.save_copy(raw, "drafts")
+        with self.connect() as client:
+            if "UIDPLUS" not in client.capabilities:
+                return None  # The old version cannot be removed: no automatic saving.
+            found = re.search(rb"APPENDUID (\d+) (\d+)", answer[0] if answer and answer[0] else b"", re.I)
+            if replace:
+                remove_draft(client, replace)
+            return dict(folder=target, key=f"{int(found[1])}:{int(found[2])}") if found else None
+
+    def discard_draft(self, data):
+        with self.connect() as client:
+            remove_draft(client, data["replace"])
+        return {}
 
     def submit(self, data):
+        if data["action"] == "discard":
+            return self.discard_draft(data)
         draft = data["action"] == "draft"
         raw, recipients = compose(self.sender, data, draft)
         if draft:
-            self.save_copy(raw, "drafts")
-            return dict(message="Als neuer IMAP-Entwurf gespeichert.")
+            stored = self.save_draft(raw, data.get("replace"))
+            return dict(message="Entwurf gespeichert.", draft=stored)
         context = ssl.create_default_context()
         try:
             if self.port == 465:
@@ -259,4 +356,9 @@ class Mailbox:
                 self.save_copy(raw, "sent")
             except Exception:
                 result += " Die Kopie in Gesendet konnte nicht gespeichert werden."
+        if data.get("replace") and not failures:
+            try:
+                self.discard_draft(data)
+            except Exception:
+                pass  # The message is sent; a leftover draft is harmless.
         return dict(message=result)

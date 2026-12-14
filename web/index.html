@@ -73,6 +73,7 @@
       <select id="selMove" aria-label="Auswahl verschieben"></select>
       <button type="button" id="selTrash" data-icon="trash" title="In den Papierkorb (Entf)"> Löschen</button>
     </div>
+    <div id="emptyBar" hidden><button type="button" id="empty"></button></div>
     <div id="rows"></div>
     <footer><button id="prev">‹ Zurück</button><span id="range"></span><button id="next">Weiter ›</button></footer>
   </section>
@@ -111,8 +112,18 @@
       <button type="button" id="draft" data-icon="drafts" title="Entwurf speichern (Strg+S)"></button>
       <label><input id="copy" type="checkbox" checked> Kopie in Gesendet</label>
       <small id="words"></small>
+      <small id="saved" role="status"></small>
     </div>
     <div id="drop" hidden>Dateien hier ablegen</div>
+  </form>
+</dialog>
+<dialog id="folderDialog" aria-labelledby="folderTitle">
+  <form id="folderForm">
+    <h2 id="folderTitle">Neuer Ordner</h2>
+    <label>Name <input id="folderNewName" maxlength="100" required autocomplete="off"></label>
+    <label id="folderParentLabel">In <select id="folderParent"></select></label>
+    <p id="folderError" role="alert"></p>
+    <div class="line"><button type="button" id="folderCancel">Abbrechen</button><button class="primary" id="folderSave">Speichern</button></div>
   </form>
 </dialog>
 <div id="toast" role="status" popover="manual"><span></span><button type="button" id="toastAction" hidden></button><button type="button" id="toastClose" title="Meldung schließen">✕</button></div>

@@ -6,6 +6,7 @@ from email.parser import BytesParser
 from http.client import HTTPConnection
 from unittest.mock import MagicMock, patch
 
+import archive
 import test_web_access
 
 RAW = (b'From: Anna <anna@example.org>\r\nTo: ben@example.org\r\nSubject: Projekt\r\n'
@@ -84,6 +85,64 @@ class LiveTests(unittest.TestCase):
         self.server.shares = {self.fixture.keys["Ben"]: {}}
         self.post(dict(DATA, account="Konto-1#1"), 403)
         smtp.assert_called_once()
+
+    def test_replace_draft(self):
+        self.client.capabilities = ("MOVE", "SORT", "UIDPLUS")
+        self.client.append.return_value = "OK", [b"[APPENDUID 9 31] done"]
+        draft = dict(DATA, action="draft", replace=dict(folder="Drafts", key="9:30"))
+        answer = json.loads(self.post(draft))
+        self.assertEqual(answer["draft"], dict(folder="Drafts", key="9:31"))
+        calls = [c.args for c in self.client.uid.call_args_list]
+        self.assertEqual(calls, [("STORE", "30", "+FLAGS.SILENT", r"(\Deleted)"), ("EXPUNGE", "30")])
+        self.client.expunge.assert_not_called()
+        # Only drafts can be removed this way, and only if exactly that one can be expunged.
+        self.client.uid.reset_mock()
+        self.post(dict(account="Konto-2#1", action="discard", replace=dict(folder="INBOX", key="9:30")))
+        self.client.capabilities = ("MOVE", "SORT")
+        self.post(dict(action="discard", replace=dict(folder="Drafts", key="9:30")))
+        self.assertIsNone(json.loads(self.post(draft))["draft"])
+        self.client.uid.assert_not_called()
+
+    def test_empty_folder(self):
+        self.client.capabilities = ("MOVE", "SORT", "UIDPLUS")
+        self.post(dict(action="empty", folder="INBOX"), 400)
+        self.post(dict(action="empty", folder="Sent"), 400)
+        self.client.uid.assert_not_called()
+        self.assertEqual(json.loads(self.post(dict(action="empty", folder="Trash"))), dict(deleted=1))
+        self.assertEqual(self.client.uid.call_args.args, ("EXPUNGE", "27"))
+
+    def test_folders(self):
+        self.client.list.return_value = "OK", [b'() "/" INBOX', b'() "/" Projekte', b'() "/" Projekte/Alt',
+                                               b'(\\Sent) "/" Sent']
+        self.client.create.return_value = self.client.rename.return_value = "OK", [b""]
+        self.post(dict(action="mkfolder", name="2027", parent="Projekte"))
+        self.client.create.assert_called_once_with('"Projekte/2027"')
+        for bad in (dict(name="a/b"), dict(name=""), dict(name="Projekte")):
+            self.post(dict(action="mkfolder", **bad), 422)
+        for folder in ("INBOX", "Sent"):
+            self.post(dict(action="renamefolder", folder=folder, name="Neu"), 422)
+        self.client.rename.assert_not_called()
+        # The archived mails follow, or the next run would store them a second time.
+        data = self.server.archive
+        path, account = data.account_place("Konto-2#1")
+        with closing(archive.connect(path)) as db, db:
+            db.execute("UPDATE mails SET folder='Projekte/Alt' WHERE uid=1")
+            db.execute("UPDATE mails SET folder='Projekte' WHERE uid=2")
+        self.post(dict(action="renamefolder", folder="Projekte", name="Vorhaben"))
+        self.client.rename.assert_called_once_with('"Projekte"', '"Vorhaben"')
+        with closing(archive.connect(path)) as db:
+            found = dict(db.execute("SELECT uid, folder FROM mails WHERE uid IN (1, 2)").fetchall())
+        self.assertEqual(found, {1: "Vorhaben/Alt", 2: "Vorhaben"})
+
+    def test_contacts(self):
+        path, _ = self.server.archive.account_place("Konto-2#1")
+        with closing(archive.connect(path)) as db, db:
+            db.execute("UPDATE mails SET recipient='Carla <carla@example.org>, dora@example.org'")
+        found = self.fixture.get("/contacts")
+        self.assertIn("Carla <carla@example.org>", found)
+        self.assertIn("dora@example.org", found)
+        self.server.shares = {self.fixture.keys["Anna"]: {}}
+        self.assertNotIn("dora@example.org", self.fixture.get("/contacts"))
 
     def test_live(self):
         get = self.fixture.get

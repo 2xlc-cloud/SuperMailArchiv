@@ -252,9 +252,15 @@ class Request(BaseHTTPRequestHandler):
             live = boxes.get(data.get("account"))
             if not live:
                 return self.reply(403)
-            if data["action"] in ("send", "draft"):
+            if data["action"] in ("send", "draft", "discard"):
                 return self.result(live.submit(data))
-            return self.result(live.change(data))
+            result = live.change(data)
+            if "renamed" in result:
+                try:
+                    archive.rename_folder(data["account"], *result["renamed"])
+                except (sqlite3.Error, OSError):
+                    raise MailError("Ordner umbenannt, das Archiv am PC konnte aber nicht angepasst werden.") from None
+            return self.result(result)
         # Everything that follows gives access to mail: nothing without a session.
         if not self.authorized():
             return self.denied()
@@ -265,6 +271,8 @@ class Request(BaseHTTPRequestHandler):
                                      sender=boxes[k].sender if k in boxes else None) for k, a in allowed.items()])
         if url.path == "/prefs":
             return self.result(server.preferences.read()) if allowed else self.reply(403)
+        if url.path == "/contacts":
+            return self.result(archive.contacts(allowed)) if allowed else self.reply(403)
         account = args.get("account")
         if account:
             check_key(account, "#")

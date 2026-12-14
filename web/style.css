@@ -270,3 +270,8 @@ section{overflow:auto}
 #loginFields[hidden]{display:none}
 #password{align-self:stretch}
 #loginForm h2,#loginForm p{margin:0}
+.folderTools{display:flex;flex-wrap:wrap;gap:4px;padding:8px 6px}
+.folderTools button{font-size:.85em;opacity:.8}
+#emptyBar{padding:4px 12px;border-bottom:1px solid var(--line);text-align:right}
+#emptyBar[hidden]{display:none}
+#folderDialog input,#folderDialog select{display:block;width:100%;margin-top:4px}

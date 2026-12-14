@@ -740,6 +740,31 @@ def account_folders(path, account_id):
     return sorted(folders, key=_folder_order)
 
 
+def rename_folder(path, account_id, old, new, delimiter):
+    """Follow a rename on the server, so that the next run does not archive the folder a second time."""
+    below = old + delimiter if delimiter else None
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        for table, column in (("folders", "name"), ("mails", "folder"), ("resent_copies", "folder")):
+            names = [row[0] for row in db.execute(f"SELECT DISTINCT {column} FROM {table} WHERE account_id=?",
+                                                  (account_id,))]
+            for name in names:
+                if name != old and not (below and name.startswith(below)):
+                    continue
+                renamed = new + name[len(old):]
+                if table == "folders":  # Left over from an earlier folder of that name.
+                    db.execute("DELETE FROM folders WHERE account_id=? AND name=?", (account_id, renamed))
+                db.execute(f"UPDATE OR IGNORE {table} SET {column}=? WHERE account_id=? AND {column}=?",
+                           (renamed, account_id, name))
+
+
+def contacts(path, account_id, limit=20000):
+    """The address fields of the newest mails of one account."""
+    with closing(connect(path, readonly=True)) as db:
+        return db.execute("SELECT sender, recipient FROM mails WHERE account_id=? ORDER BY sent DESC LIMIT ?",
+                          (account_id, limit)).fetchall()
+
+
 def set_folder_selection(path, account_id, names, selected):
     """Choose whether the given folders are archived from now on. Archived mails stay."""
     with closing(connect(path)) as db, db:
