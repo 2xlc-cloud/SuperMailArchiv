@@ -333,6 +333,7 @@ function mailRow(m,role) {
 }
 function showCounts(data) {
   const n = data.rows.length;
+  listTotal = data.total;
   $("#total").textContent = count(data.total) + (data.total === 1 ? " Nachricht":" Nachrichten");
   $("#range").textContent = n ? (offset+1)+" – "+(offset+n):"";
   $("#next").disabled = !data.more;
@@ -341,7 +342,7 @@ function showCounts(data) {
   $("#empty").textContent = role === "junk" ? "Spam leeren" : "Papierkorb leeren";
 }
 // Deleting is final: it starts after a moment, in which it can be taken back.
-let emptying = null;
+let emptying = null, listTotal = 0, whole = false;
 $("#empty").onclick = ()=>{
   const where = locationArgs(), label = folderName(folder);
   $("#emptyBar").hidden = true;
@@ -418,7 +419,7 @@ async function loadList(start=0) {
   $("#prev").disabled = $("#next").disabled = true;
   $("#range").textContent = $("#total").textContent = "";
   reader.replaceChildren();
-  selected.clear(); anchor = null; updateSelection();
+  selected.clear(); anchor = null; whole = false; updateSelection();
   $("#emptyBar").hidden = true;
   rows.replaceChildren(element("p","Laden …","empty"));
   try {
@@ -447,13 +448,16 @@ function trashFolder() {
 function updateSelection() {
   const list = [...rows.querySelectorAll(".row")];
   for (const row of list) {
-    const on = selected.has(row.dataset.key);
+    const on = whole || selected.has(row.dataset.key);
     row.classList.toggle("selected",on);
     row.setAttribute("aria-selected",String(on));
   }
   $("#selection").hidden = !selected.size;
-  if (!selected.size) return;
-  $("#selCount").textContent = selected.size+" ausgewählt";
+  if (!selected.size) { whole = false; return; }
+  $("#selCount").textContent = whole ? "Alle "+count(listTotal)+" im Ordner" : selected.size+" ausgewählt";
+  // Only for the plain folder: with a search or filter "all" would be ambiguous.
+  $("#selFolder").hidden = whole || !!query || !!Object.keys(filters()).length || listTotal <= selected.size;
+  $("#selFolder").textContent = "Alle "+count(listTotal)+" im Ordner";
   const move = $("#selMove"), trash = trashFolder();
   move.replaceChildren(new Option("Verschieben …",""));
   for (const [name] of box.folders) if (name !== folder) move.add(new Option(folderName(name),name));
@@ -461,6 +465,7 @@ function updateSelection() {
   $("#selTrash").hidden = !box.movable || !trash || trash === folder;
 }
 function select(row,range) {
+  whole = false;
   const list = [...rows.querySelectorAll(".row")];
   const from = list.findIndex(r=>r.dataset.key === anchor), to = list.indexOf(row);
   if (range && from >= 0) {
@@ -488,21 +493,34 @@ function selectAll() {
   for (const row of rows.querySelectorAll(".row")) selected.add(row.dataset.key);
   updateSelection();
 }
-function clearSelection() { selected.clear(); anchor = null; updateSelection(); }
+function clearSelection() { selected.clear(); anchor = null; whole = false; updateSelection(); }
+$("#selFolder").onclick = ()=>{ selectAll(); whole = true; updateSelection(); };
 let changing = false;
 async function changeSelected(action,value,target) {
   if (changing || !selected.size) return;
-  changing = true;
-  const keys = [...selected], number = keys.length === 1 ? "1 Nachricht" : keys.length+" Nachrichten";
-  const where = locationArgs();
-  try {
-    await request("/action",{...where,keys,action,value,target});
-    if (action === "move") {
-      toast(number+(target === trashFolder() ? " in den Papierkorb" : " nach "+folderName(target))+" verschoben.");
-    }
-    if (where.account === account && where.folder === folder) refresh();
-  } catch (e) { toast(e.message); }
-  finally { changing = false; }
+  const where = locationArgs(), trash = trashFolder();
+  const request_ = whole ? {...where,all:true,action,value,target} : {...where,keys:[...selected],action,value,target};
+  const run = async ()=>{
+    changing = true;
+    try {
+      const result = await request("/action",request_);
+      if (action === "move") {
+        const number = result.count === 1 ? "1 Nachricht" : count(result.count)+" Nachrichten";
+        toast(number+(target === trash ? " in den Papierkorb" : " nach "+folderName(target))+" verschoben.");
+      }
+      if (where.account === account && where.folder === folder) refresh();
+    } catch (e) { toast(e.message); }
+    finally { changing = false; emptying = null; }
+  };
+  if (!whole || action !== "move") return run();
+  // A whole folder is tedious to bring back: start after a moment, in which it can be taken back.
+  if (emptying) return;
+  const what = "Alle "+count(listTotal)+" Nachrichten aus „"+folderName(folder)+"“";
+  clearSelection();
+  emptying = setTimeout(run,8000);
+  toast(what+(target === trash ? " kommen" : " werden")+" in 8 Sekunden "+
+    (target === trash ? "in den Papierkorb." : "nach "+folderName(target)+" verschoben."),
+    "Rückgängig",()=>{ clearTimeout(emptying); emptying = null; });
 }
 const trashSelected = () => { if (!$("#selTrash").hidden) changeSelected("move",true,trashFolder()); };
 $("#selClear").onclick = clearSelection;

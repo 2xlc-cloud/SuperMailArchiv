@@ -175,6 +175,25 @@ class LiveTests(unittest.TestCase):
             found = archive.find_mails(path, query.replace("+", " "))
             self.assertEqual(len(found), total, query)
 
+    def test_move_whole_folder(self):
+        numbers = [n for n in range(1, 9001) if n % 3]  # Gaps, so that the number set is long.
+        moved = []
+
+        def uid(action, *args):
+            if action == "SEARCH":
+                return "OK", [" ".join(map(str, numbers)).encode()]
+            if action == "MOVE":
+                for part in args[0].split(","):
+                    first, _, last = part.partition(":")
+                    moved.extend(range(int(first), int(last or first) + 1))
+                self.assertLess(len(args[0]), 8000)
+            return "OK", [None]
+        self.client.uid.side_effect = uid
+        answer = json.loads(self.post(dict(action="move", folder="INBOX", target="Trash", all=True)))
+        self.assertEqual(answer["count"], len(numbers))
+        self.assertEqual(moved, numbers)
+        self.post(dict(action="expunge", folder="INBOX", all=True), 400)
+
     def test_live(self):
         get = self.fixture.get
         self.assertEqual(get("/tree?live=1&account=Konto-2%231")["folders"][0][-1], 1)

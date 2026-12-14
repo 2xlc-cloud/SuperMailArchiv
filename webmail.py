@@ -323,20 +323,35 @@ class Mailbox:
                 return dict(folder=make_folder(client, data["name"], data.get("parent")))
             if data["action"] == "renamefolder":
                 return dict(renamed=rename_folder(client, folder, data["name"]))
-            # One message ("key") or a selection ("keys"), handled with a single command.
-            keys = data["keys"] if "keys" in data else [data["key"]]
-            uid = ",".join(selected_uids(client, folder, keys, True))
-            if data["action"] == "move":
+            action = data["action"]
+            if action not in ("move", "seen", "star"):
+                raise ValueError
+            # One message ("key"), a selection ("keys") or everything in the folder ("all").
+            if data.get("all") is True:
+                if getattr(client, "sock", None):
+                    client.sock.settimeout(120)
+                select(client, folder, True)
+                uids = list(map(int, checked(client.uid("SEARCH", None, "UNDELETED"))[0].split()))
+                parts = number_set(uids)
+                chunks = [",".join(parts[i:i + 500]) for i in range(0, len(parts), 500)]
+                total = len(uids)
+            else:
+                keys = data["keys"] if "keys" in data else [data["key"]]
+                chunks = [",".join(selected_uids(client, folder, keys, True))]
+                total = len(keys)
+            if action == "move":
                 if "MOVE" not in client.capabilities:
                     raise MailError("Der Server unterstützt kein sicheres Verschieben (MOVE).")
                 target = data["target"]
                 if target == folder or not any(f[0] == target for f in folders(client)):
                     raise ValueError
-                checked(client.uid("MOVE", uid, mailbox_argument(target)))
+                for chunk in chunks:
+                    checked(client.uid("MOVE", chunk, mailbox_argument(target)))
             else:
-                flag = {"seen": r"(\Seen)", "star": r"(\Flagged)"}[data["action"]]
-                checked(client.uid("STORE", uid, "+FLAGS.SILENT" if data["value"] else "-FLAGS.SILENT", flag))
-        return {}
+                flag = {"seen": r"(\Seen)", "star": r"(\Flagged)"}[action]
+                for chunk in chunks:
+                    checked(client.uid("STORE", chunk, "+FLAGS.SILENT" if data["value"] else "-FLAGS.SILENT", flag))
+        return dict(count=total)
 
     def save_copy(self, raw, role):
         with self.connect() as client:
