@@ -590,6 +590,8 @@ function formatMail(html, images, allowRemote, onBlocked) {
     <style>
       html{background:white;color:#222;overflow-wrap:anywhere}
       body{margin:0;display:flow-root;font:16px/1.45 Arial,sans-serif}
+      /* Mails are made for a narrow column; without it pictures grow with the window. */
+      body{max-width:800px!important;margin-inline:auto!important}
       table,img,div,pre{max-width:100%!important;box-sizing:border-box}
       img{object-fit:contain}
       pre{white-space:pre-wrap}
