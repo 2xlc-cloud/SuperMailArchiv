@@ -144,6 +144,28 @@ class LiveTests(unittest.TestCase):
         self.server.shares = {self.fixture.keys["Anna"]: {}}
         self.assertNotIn("dora@example.org", self.fixture.get("/contacts"))
 
+    def test_search_uses_archive(self):
+        path, _ = self.server.archive.account_place("Konto-2#1")
+        with closing(archive.connect(path)) as db, db:
+            db.execute("UPDATE mails SET folder='INBOX', validity=9")
+        asked = []
+
+        def uid(action, *args):
+            asked.append((action, args, self.client.literal))
+            if action == "SORT":
+                return "OK", [b"21 5 30 31"]
+            if action == "SEARCH":
+                return "OK", [b"31"]
+            return "OK", []
+        self.client.uid.side_effect = uid
+        # Numbers 5 and 21 are archived; only 30 and 31 are left to the server.
+        answer = self.fixture.get("/list?live=1&account=Konto-2%231&folder=INBOX&q=Rechnung+21")
+        self.assertEqual(answer["total"], 2)
+        searches = [args for action, args, _ in asked if action == "SEARCH"]
+        self.assertEqual(searches, [("CHARSET", "UTF-8", "UID", "30:31", "TEXT"),
+                                    ("CHARSET", "UTF-8", "UID", "31", "TEXT")])
+        self.assertNotIn("TEXT", asked[0][1])
+
     def test_live(self):
         get = self.fixture.get
         self.assertEqual(get("/tree?live=1&account=Konto-2%231")["folders"][0][-1], 1)

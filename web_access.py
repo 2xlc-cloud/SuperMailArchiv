@@ -290,7 +290,12 @@ class Request(BaseHTTPRequestHandler):
         if url.path == "/list":
             if online:
                 with live.connect() as client:
-                    return self.result(list_page(client, args, PAGE))
+                    def lookup(validity, words):
+                        try:
+                            return archive.live_search(account, args["folder"], validity, words)
+                        except (sqlite3.Error, OSError):
+                            return None  # The server can still search.
+                    return self.result(list_page(client, args, PAGE, lookup))
             offset = int(args.get("offset", 0))
             query = args.get("q", "")
             if not 0 <= offset <= 10000000 or len(query) > 250 or len(query.split()) > 30:

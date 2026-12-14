@@ -10,7 +10,7 @@ from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
-from archive import LIST_LINE, _connect_imap, mailbox_argument, parse_folder_list, safe_parse_mail
+from archive import LIST_LINE, _connect_imap, mailbox_argument, parse_folder_list, safe_parse_mail, search_words
 
 
 class MailError(Exception):
@@ -166,7 +166,34 @@ def fetch_parts(data):
             yield meta, raw
 
 
-def list_page(client, args, limit):
+def number_set(uids):
+    """A compact IMAP sequence set, e.g. 3:7,9."""
+    ranges = []
+    for uid in sorted(uids):
+        if ranges and uid == ranges[-1][1] + 1:
+            ranges[-1][1] = uid
+        else:
+            ranges.append([uid, uid])
+    return [str(a) if a == b else f"{a}:{b}" for a, b in ranges]
+
+
+def server_matches(client, uids, words):
+    """Let the server search the given messages; each word on its own, like the archive does."""
+    found = set(uids)
+    for word in words:
+        parts = number_set(found)
+        hits = set()
+        for start in range(0, len(parts), 500):  # Keep the command line short.
+            client.literal = word.encode("utf8")
+            data = checked(client.uid("SEARCH", "CHARSET", "UTF-8", "UID", ",".join(parts[start:start + 500]),
+                                      "TEXT"))
+            hits.update(map(int, data[0].split()))
+        found &= hits
+    return found
+
+
+def list_page(client, args, limit, lookup=None):
+    """lookup(validity, words) gives the archive's matches and all archived numbers of the folder."""
     validity = select(client, args["folder"])
     start = int(args.get("offset", 0))
     query = args.get("q", "").strip()
@@ -176,9 +203,17 @@ def list_page(client, args, limit):
     for key in ("unseen", "flagged"):
         if args.get(key) == "1":
             criteria.append(key.upper())
-    if query:
+    # Searching the text on the server is slow: what is archived is searched on this PC instead.
+    known = None
+    words = search_words(query) if lookup else []
+    if words:
+        known = lookup(validity, words)
+    if query and (known is None or not known[1]):
         criteria.append("TEXT")
         client.literal = query.encode("utf8")
+        known = None
+    if query and getattr(client, "sock", None):
+        client.sock.settimeout(120)
     sort = args.get("sort", "date")
     if "SORT" in client.capabilities:
         order = {"date": "REVERSE DATE", "old": "DATE", "sender": "FROM",
@@ -186,9 +221,16 @@ def list_page(client, args, limit):
         data = checked(client.uid("SORT", "(" + order + ")", "UTF-8", *criteria))
         ids = data[0].split()
     else:
-        data = checked(client.uid("SEARCH", "CHARSET", "UTF-8", *criteria) if query
+        data = checked(client.uid("SEARCH", "CHARSET", "UTF-8", *criteria) if "TEXT" in criteria
                        else client.uid("SEARCH", None, *criteria))
         ids = sorted(data[0].split(), key=int, reverse=sort != "old")
+    if known:
+        found, archived = known
+        numbers = [int(i) for i in ids]
+        rest = [n for n in numbers if n not in archived]
+        if rest:
+            found = found | server_matches(client, rest, words)
+        ids = [n for n in numbers if n in found]
     page = [int(i) for i in ids[start:start + limit]]
     rows = {}
     if page:

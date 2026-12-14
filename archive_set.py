@@ -236,6 +236,10 @@ class ArchiveSet:
                         names.setdefault(lower, f"{name} <{address}>")
         return [names.get(address, address) for address, _ in counts.most_common(limit)]
 
+    def live_search(self, account_key, folder, validity, words):
+        path, account_id = self.account_place(account_key)
+        return store.live_search(path, account_id, folder, validity, words)
+
     def is_archived(self, account_key, folder, live_key):
         """Use the same IMAP identity as the sync process, scoped to this account."""
         path, account_id = self.account_place(account_key)

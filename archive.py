@@ -913,26 +913,45 @@ def fts_query(words):
     return " ".join('"' + word.replace('"', '""') + '"' for word in words if len(word) >= 3)
 
 
+def _word_condition(words):
+    """SQL condition and parameters: every word occurs in the mail."""
+    # Indexed mails through the index; mails not yet indexed (index still being built) the slow way, but
+    # with SQLite's own lower() so no Python code runs for every mail. Short words are checked the slow way
+    # too, but only among the mails the index found.
+    def contains(selection):
+        return [f"instr(lower({SEARCH_TEXT}), ?) > 0" for _ in selection], [word.lower() for word in selection]
+
+    upto = "(SELECT value FROM search_state WHERE name='upto')"
+    match = fts_query(words)
+    short_sql, short_params = contains([word for word in words if len(word) < 3])
+    indexed = [f"id <= {upto}"] + ([f"id IN (SELECT rowid FROM mail_search WHERE mail_search MATCH ?)"]
+                                   if match else []) + short_sql
+    slow_sql, slow_params = contains(words)
+    return (f"(({' AND '.join(indexed)}) OR (id > {upto} AND {' AND '.join(slow_sql)}))",
+            ([match] if match else []) + short_params + slow_params)
+
+
+def live_search(path, account_id, folder, validity, words):
+    """Of one server folder: the numbers of the archived mails that match, and of all archived mails."""
+    condition, params = _word_condition(words)
+    place = "account_id=? AND folder=? AND validity=?"
+    key = (account_id, folder, validity)
+    with closing(connect(path, readonly=True)) as db:
+        known = {row[0] for row in db.execute(f"SELECT uid FROM mails WHERE {place}", key)}
+        found = {row[0] for row in db.execute(f"SELECT uid FROM mails WHERE {place} AND {condition}",
+                                              (*key, *params))} if known else set()
+    return found, known
+
+
 def find_mails(path, query, offset=0, limit=100, account_id=None, folder=None, sort="date", descending=True,
                sender=None, only_suspicious=False, threshold=5, *, attachments_only=False, since=None, until=None,
                counts=None):
     conditions, params = [], []
     words = search_words(query)
     if words:
-        # Indexed mails through the index; mails not yet indexed (index still being built) the slow way, but
-        # with SQLite's own lower() so no Python code runs for every mail. Short words are checked the slow way
-        # too, but only among the mails the index found.
-        def contains(selection):
-            return [f"instr(lower({SEARCH_TEXT}), ?) > 0" for _ in selection], [word.lower() for word in selection]
-
-        upto = "(SELECT value FROM search_state WHERE name='upto')"
-        match = fts_query(words)
-        short_sql, short_params = contains([word for word in words if len(word) < 3])
-        indexed = [f"id <= {upto}"] + ([f"id IN (SELECT rowid FROM mail_search WHERE mail_search MATCH ?)"]
-                                       if match else []) + short_sql
-        slow_sql, slow_params = contains(words)
-        conditions.append(f"(({' AND '.join(indexed)}) OR (id > {upto} AND {' AND '.join(slow_sql)}))")
-        params += ([match] if match else []) + short_params + slow_params
+        condition, found = _word_condition(words)
+        conditions.append(condition)
+        params += found
     if account_id is not None:
         conditions.append("account_id=?")
         params.append(account_id)
