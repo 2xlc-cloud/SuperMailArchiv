@@ -27,7 +27,7 @@
 </dialog>
 <main hidden>
   <aside>
-    <div id="identity"><button type="button" id="avatar" data-icon="person" title="Profilbild ändern (PNG oder JPG)"><img alt="" hidden></button><button type="button" id="avatarReset" data-icon="close" title="Profilbild entfernen" hidden></button><input type="file" id="avatarFile" accept="image/png,image/jpeg" hidden><b id="name"></b><span id="address"></span></div>
+    <div id="identity"><button type="button" id="avatar" data-icon="person" title="Profilbild ändern (PNG oder JPG)"><img alt="" hidden></button><input type="file" id="avatarFile" accept="image/png,image/jpeg" hidden><b id="name"></b><span id="address"></span></div>
     <div id="accountBar"><select id="accounts" aria-label="Konto auswählen"></select>
       <div id="summary"></div></div>
     <nav aria-label="Ordner"></nav>
@@ -137,6 +137,8 @@
     <div id="gallery" role="group" aria-label="Designvorschauen"></div>
   </div>
   <div>
+  <label for="avatarChoose">Profilbild <output id="avatarAddress"></output></label>
+  <div class="avatarTools"><button type="button" id="avatarChoose">Bild wählen …</button><button type="button" id="avatarReset" hidden>Bild entfernen</button></div>
   <label for="layout">Anordnung am großen Bildschirm</label>
   <select id="layout">
     <option value="right">Lesebereich rechts</option>
@@ -146,9 +148,9 @@
     <option value="top">Lesebereich oben</option>
   </select>
   <label for="sidebar">Ordnerbreite <output for="sidebar"></output></label>
-  <input id="sidebar" type="range" min="16" max="29">
+  <input id="sidebar" type="range" min="10" max="40">
   <label for="split"><span id="splitLabel">Listenbreite</span> <output for="split"></output></label>
-  <input id="split" type="range" min="30" max="60">
+  <input id="split" type="range" min="20" max="75">
   <label for="controls">Bedienelemente</label>
   <select id="controls"><option value="small">Klein</option><option value="normal">Mittel</option><option value="large">Groß</option></select>
   <label><input id="compact" type="checkbox"> Kompakte Nachrichtenliste</label>

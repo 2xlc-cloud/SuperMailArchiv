@@ -90,7 +90,9 @@ function showAvatar(owner) {
   const saved = preference("avatar."+owner);
   const picture = $("#avatar img");
   if (saved) picture.src = saved; else picture.removeAttribute("src");
-  picture.hidden = $("#avatarReset").hidden = !saved;
+  picture.hidden = !saved;
+  $("#avatarReset").hidden = !saved;
+  $("#avatarAddress").textContent = owner;
   $("#avatar svg").style.display = saved ? "none" : "";
 }
 async function changeAvatar(file,owner) {
@@ -107,7 +109,7 @@ async function changeAvatar(file,owner) {
     showAvatar(avatarOwner);
   } catch { toast("Bild nicht übernommen. Bitte eine PNG- oder JPG-Datei wählen."); }
 }
-$("#avatar").onclick = ()=>{ $("#avatarFile").dataset.owner = avatarOwner; $("#avatarFile").click(); };
+$("#avatar").onclick = $("#avatarChoose").onclick = ()=>{ $("#avatarFile").dataset.owner = avatarOwner; $("#avatarFile").click(); };
 $("#avatarFile").onchange = e=>{
   const [file] = e.target.files;
   if (file) changeAvatar(file,e.target.dataset.owner);
@@ -1309,7 +1311,7 @@ function layoutValues() {
   const choice = (select,index) => Array.from(select.options).some(o=>o.value===read(select.id))
     ? read(select.id) : defaults[index];
   const dense = read("compact");
-  return [choice(layout,0),number("sidebar",16,29,1),number("split",30,60,2),
+  return [choice(layout,0),number("sidebar",10,40,1),number("split",20,75,2),
           choice(controls,3),dense === null ? defaults[4] : dense === "true"];
 }
 function setLayout(node,[order,width,share,size,dense]) {
@@ -1345,7 +1347,61 @@ function updateLayout(save) {
   }
   if (save) [layout,sidebar,split,controls,compact].forEach((input,i)=>
     remember(input.id,values[i]));
+  requestAnimationFrame(placeHandles);
 }
+// The borders between the three panes can be dragged on large screens. The handles
+// lie over the borders, wherever the chosen arrangement has put them.
+const wide = matchMedia("(min-width:1001px)");
+const handles = ["sidebar","split"].map(name => {
+  const node = element("div","","sizer");
+  node.title = "Ziehen ändert die Größe, Doppelklick setzt sie zurück";
+  node.hidden = true;
+  main.append(node);
+  node.onpointerdown = e => {
+    if (e.button) return;
+    e.preventDefault();
+    node.setPointerCapture(e.pointerId);
+    const order = layout.value, upright = name === "split" && ["top","bottom"].includes(order);
+    const all = main.getBoundingClientRect();
+    const list = $("section").getBoundingClientRect(), mail = $("article").getBoundingClientRect();
+    // The edge of the list that stays where it is while the other one moves.
+    const fixed = upright ? (order === "bottom" ? list.top : list.bottom) : (order === "left" ? list.right : list.left);
+    const total = upright ? list.height+mail.height : list.width+mail.width;
+    node.onpointermove = move => {
+      if (name === "sidebar") {
+        sidebar.value = Math.round(100*(order === "mirror" ? all.right-move.clientX : move.clientX-all.left)/all.width);
+      } else {
+        split.value = Math.round(100*Math.abs((upright ? move.clientY : move.clientX)-fixed)/total);
+      }
+      updateLayout(true);
+    };
+  };
+  node.onlostpointercapture = () => { node.onpointermove = null; };
+  node.ondblclick = () => {
+    const input = name === "sidebar" ? sidebar : split;
+    input.value = defaultLayout[name === "sidebar" ? 1 : 2];
+    updateLayout(true);
+  };
+  return node;
+});
+function placeHandles() {
+  const order = layout.value, shown = wide.matches && !main.hidden;
+  const [folders,border] = handles;
+  folders.hidden = !shown || main.classList.contains("collapsed");
+  border.hidden = !shown;
+  if (!shown) return;
+  const side = $("aside").getBoundingClientRect(), list = $("section").getBoundingClientRect();
+  const put = (node,upright,at,from,length) => {
+    node.classList.toggle("across",upright);
+    Object.assign(node.style,upright ? {left:from+"px",top:at-3+"px",width:length+"px",height:""} :
+      {left:at-3+"px",top:from+"px",height:length+"px",width:""});
+  };
+  put(folders,false,order === "mirror" ? side.left : side.right,side.top,side.height);
+  if (order === "top" || order === "bottom") put(border,true,order === "top" ? list.top : list.bottom,list.left,list.width);
+  else put(border,false,order === "left" ? list.left : list.right,list.top,list.height);
+}
+const panes = new ResizeObserver(placeHandles);
+for (const node of [main,$("aside"),$("section"),$("article")]) panes.observe(node);
 function loadLayout(values,save=false) {
   [layout.value,sidebar.value,split.value,controls.value,compact.checked] = values;
   updateLayout(save);
