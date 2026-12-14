@@ -263,3 +263,10 @@ section{overflow:auto}
   #fields{padding-inline:12px}
   #editor #body{padding-inline:12px}
 }
+#login{width:100%;max-width:min(340px,90vw);text-align:center}
+#login::backdrop{background:var(--bg)}
+#loginForm,#loginFields{display:flex;flex-direction:column;align-items:center;gap:12px}
+#loginFields{align-self:stretch}
+#loginFields[hidden]{display:none}
+#password{align-self:stretch}
+#loginForm h2,#loginForm p{margin:0}

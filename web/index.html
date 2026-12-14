@@ -13,6 +13,18 @@
   <p id="notice" role="status">Postfächer werden geladen …</p>
   <button id="retry" hidden>Erneut versuchen</button>
 </div>
+<dialog id="login" aria-labelledby="loginTitle">
+  <form id="loginForm">
+    <img src="/logo.png" width="48" alt="">
+    <h2 id="loginTitle">SuperNMail</h2>
+    <p id="loginText" role="alert"></p>
+    <div id="loginFields">
+      <input type="password" id="password" autocomplete="current-password" aria-label="Passwort" placeholder="Passwort">
+      <label><input type="checkbox" id="stay" checked> Auf diesem Gerät angemeldet bleiben</label>
+    </div>
+    <button class="primary">Weiter</button>
+  </form>
+</dialog>
 <main hidden>
   <aside>
     <div id="identity"><button type="button" id="avatar" data-icon="person" title="Profilbild ändern (PNG oder JPG)"><img alt="" hidden></button><button type="button" id="avatarReset" data-icon="close" title="Profilbild entfernen" hidden></button><input type="file" id="avatarFile" accept="image/png,image/jpeg" hidden><b id="name"></b><span id="address"></span></div>
@@ -105,7 +117,7 @@
 </dialog>
 <div id="toast" role="status" popover="manual"><span></span><button type="button" id="toastAction" hidden></button><button type="button" id="toastClose" title="Meldung schließen">✕</button></div>
 <dialog id="prefs" aria-labelledby="prefsTitle">
-  <div class="line"><h2 id="prefsTitle">Ansicht</h2><button class="primary">Fertig</button></div>
+  <div class="line"><h2 id="prefsTitle">Ansicht</h2><button type="button" id="logout">Abmelden</button><button class="primary">Fertig</button></div>
   <div class="settingsGrid">
   <div>
     <label for="theme">Design</label>

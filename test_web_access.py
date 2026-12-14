@@ -1,5 +1,7 @@
 import json
+import socket
 import sqlite3
+import ssl
 import tempfile
 import threading
 import tkinter as tk
@@ -14,6 +16,8 @@ import archive
 from archive_set import ArchiveSet
 from web_access import Viewer, local, identity, WebAccess
 from web_prefs import Preferences
+from web_auth import Auth, password_record
+import web_cert
 
 
 class ViewerTests(unittest.TestCase):
@@ -73,6 +77,77 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(Preferences(path).read(), expected)
         self.server.shares = {}
         self.get("/prefs", 403)
+
+    def send(self, method, path, body=None, cookie=""):
+        with closing(HTTPConnection(*self.server.server_address, timeout=10)) as client:
+            headers = {"Cookie": cookie}
+            if method == "POST":
+                headers.update({"Content-Type": "application/json", "Origin": self.server.url[:-1]})
+            client.request(method, path, json.dumps(body) if body is not None else None, headers)
+            response = client.getresponse()
+            return response.status, response.getheader("Set-Cookie"), response.read()
+
+    def test_password(self):
+        data = ["/profile", "/tree", "/list", "/prefs", "/mail?key=Konto-1:1", "/file?key=Konto-1:1&index=0",
+                "/eml?key=Konto-1:1", "/anything"]
+        # Reachable from the network but no password yet: nothing is served.
+        self.server.protected = True
+        for path in data:
+            status, _, body = self.send("GET", path)
+            self.assertEqual((status, bool(body)), (401, True), path)
+        for path in ("/", "/app.js", "/style.css", "/logo.png"):
+            self.assertEqual(self.send("GET", path)[0], 200, path)
+        self.server.auth.record = password_record("geheim-123")
+        for path in data:
+            self.assertEqual(self.send("GET", path)[0], 401, path)
+        for path in ("/action", "/prefs"):
+            self.assertEqual(self.send("POST", path, {"theme": "Sand"})[0], 401, path)
+        self.assertEqual(self.send("POST", "/login", {"password": "falsch"})[0], 422)
+        status, cookie, _ = self.send("POST", "/login", {"password": "geheim-123", "remember": True})
+        self.assertEqual(status, 200)
+        for flag in ("HttpOnly", "SameSite=Strict", "Max-Age="):
+            self.assertIn(flag, cookie)
+        session = cookie.split(";")[0]
+        self.assertEqual(self.send("GET", "/profile", cookie=session)[0], 200)
+        self.assertEqual(self.send("POST", "/logout", {}, session)[0], 200)
+        self.assertEqual(self.send("GET", "/profile", cookie=session)[0], 401)
+        _, cookie, _ = self.send("POST", "/login", {"password": "geheim-123"})
+        self.assertNotIn("Max-Age", cookie)
+        self.server.auth.record = password_record("anderes-123")
+        self.assertEqual(self.send("GET", "/profile", cookie=cookie.split(";")[0])[0], 401)
+        for _ in range(5):
+            self.send("POST", "/login", {"password": "falsch"})
+        status, _, body = self.send("POST", "/login", {"password": "anderes-123"})
+        self.assertEqual(status, 422)
+        self.assertIn("Versuche", body.decode())
+
+    def test_sessions_survive_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            record = password_record("geheim-123")
+            path = Path(folder) / "websitzungen.json"
+            token = Auth(path, record).login("10.0.0.2", "geheim-123", True)
+            self.assertNotIn(token, path.read_text())
+            self.assertTrue(Auth(path, record).check(token))
+            Auth(path, record).clear()
+            self.assertFalse(Auth(path, record).check(token))
+
+    def test_https(self):
+        data = web_cert.create("192.168.7.9")
+        authority = ssl.create_default_context(cadata=data["authority"])
+        server = Viewer(None, "127.0.0.1", 0, tls=web_cert.context(data))
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.assertTrue(server.url.startswith("https://"))
+        for name in ("192.168.7.9", "127.0.0.1", "localhost"):
+            with socket.create_connection(server.server_address, 10) as raw:
+                with authority.wrap_socket(raw, server_hostname=name) as secure:
+                    secure.sendall(f"GET / HTTP/1.0\r\nHost: {server.authority}\r\n\r\n".encode())
+                    self.assertIn(b"200 OK", secure.recv(100))
+        with closing(HTTPConnection(*server.server_address, timeout=10)) as client:
+            client.request("GET", "/")
+            response = client.getresponse()
+            self.assertEqual((response.status, response.getheader("Location")), (301, server.url))
 
     def test_web_files_survive_runtime_cleanup(self):
         with patch("web_access.__file__", r"C:\missing-runtime\web_access.py"):

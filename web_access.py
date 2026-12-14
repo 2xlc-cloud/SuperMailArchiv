@@ -7,22 +7,26 @@ import json
 import re
 import socket
 import sqlite3
+import ssl
 import sys
 import threading
 import tkinter as tk
 import webbrowser
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPSConnection
 from email import policy
 from email.parser import BytesParser
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from urllib.parse import parse_qs, quote, urlsplit
 
 from archive import attachments_from, display_text, safe_parse_mail
 from webmail import Mailbox, MailError, list_page
 from program_icon import png_logo
 from web_prefs import Preferences
+from web_auth import Auth, Locked, password_record, REMEMBERED
+import web_cert
 from protection import seal, unseal
 
 NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")))
@@ -87,20 +91,40 @@ def shared_accounts(archive, shares):
 class Viewer(ThreadingHTTPServer):
     allow_reuse_address = False
 
-    def __init__(self, archive, host, port, shares=None, preferences=None):
+    def __init__(self, archive, host, port, shares=None, preferences=None, auth=None, tls=None):
         if not local(host):
             raise ValueError("Bitte eine private IPv4-Adresse wählen.")
         self.archive = archive
         self.shares = shares or {}
         self.preferences = Preferences(preferences)
+        self.auth = auth or Auth()
+        # Only this PC itself may use the webmailer without a password.
+        self.protected = not ipaddress.ip_address(host).is_loopback
+        self.tls = tls
         self.slots = threading.BoundedSemaphore(12)
         super().__init__((host, port), Request)
-        self.authority = host if self.server_port == 80 else "%s:%d" % self.server_address
-        self.url = "http://" + self.authority + "/"
+        scheme, standard = ("https", 443) if tls else ("http", 80)
+        self.authority = host if self.server_port == standard else "%s:%d" % self.server_address
+        self.url = scheme + "://" + self.authority + "/"
 
     def verify_request(self, request, client_address):
         request.settimeout(15)
         return local(client_address[0]) and self.slots.acquire(False)
+
+    def finish_request(self, request, client_address):
+        # In the request's own thread: a slow client must not hold up the others.
+        if not self.tls:
+            return super().finish_request(request, client_address)
+        if request.recv(1, socket.MSG_PEEK) != b"\x16":  # Not TLS: send old http bookmarks to https.
+            request.recv(65536)
+            request.sendall(("HTTP/1.1 301 Moved Permanently\r\nLocation: " + self.url +
+                             "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").encode("ascii"))
+            return
+        with self.tls.wrap_socket(request, server_side=True) as secure:
+            super().finish_request(secure, client_address)
+
+    def handle_error(self, request, client_address):
+        pass  # Aborted handshakes (certificate not accepted yet) are normal.
 
     def process_request_thread(self, request, client_address):
         try:
@@ -113,7 +137,7 @@ class Request(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Keep search terms and mail identifiers out of logs.
 
-    def reply(self, status, data=b"", mime="text/plain", filename=None):
+    def reply(self, status, data=b"", mime="text/plain", filename=None, cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
@@ -123,6 +147,8 @@ class Request(BaseHTTPRequestHandler):
                          "style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; "
                          "object-src 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Referrer-Policy", "no-referrer")
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if filename:
             safe = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", filename)
@@ -130,8 +156,44 @@ class Request(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def result(self, value):
-        self.reply(200, json.dumps(value).encode(), "application/json")
+    def result(self, value, cookie=None):
+        self.reply(200, json.dumps(value).encode(), "application/json", cookie=cookie)
+
+    def cookie_name(self):
+        return "snm%d" % self.server.server_port
+
+    def token(self):
+        try:
+            item = SimpleCookie(self.headers.get("Cookie", "")).get(self.cookie_name())
+        except CookieError:
+            return ""
+        return item.value if item else ""
+
+    def cookie(self, value, age=None):
+        return (f"{self.cookie_name()}={value}; HttpOnly; SameSite=Strict; Path=/"
+                + ("; Secure" if self.server.tls else "") + (f"; Max-Age={age}" if age is not None else ""))
+
+    def authorized(self):
+        if self.server.auth.record:
+            return self.server.auth.check(self.token())
+        return not self.server.protected
+
+    def denied(self):
+        # An empty text asks for the password, otherwise there is none to ask for.
+        text = "" if self.server.auth.record else "Bitte zuerst am PC unter „Webzugriff“ ein Passwort festlegen."
+        self.reply(401, text.encode(), "text/plain; charset=utf-8")
+
+    def login(self, data):
+        password, remember = data.get("password"), data.get("remember") is True
+        if not isinstance(password, str) or len(password) > 200:
+            raise ValueError
+        try:
+            token = self.server.auth.login(self.client_address[0], password, remember)
+        except Locked:
+            raise MailError("Zu viele Versuche. Bitte eine Minute warten.") from None
+        if not token:
+            raise MailError("Passwort falsch.")
+        self.result({}, self.cookie(token, REMEMBERED if remember else None))
 
     def do_GET(self):
         try:
@@ -166,14 +228,21 @@ class Request(BaseHTTPRequestHandler):
             return self.reply(403)
         archive = server.archive
         if self.command == "POST":
-            if url.path not in ("/action", "/prefs") or self.headers.get("Content-Type") != "application/json":
+            if url.path not in ("/action", "/prefs", "/login", "/logout") or self.headers.get("Content-Type") != "application/json":
                 return self.reply(403)
             if self.headers.get("Origin") != server.url[:-1]:
                 return self.reply(403)
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 30 * 1024 * 1024:
+            if not 0 < length <= (2048 if url.path == "/login" else 30 * 1024 * 1024):
                 return self.reply(413)
             data = json.loads(self.rfile.read(length))
+            if url.path == "/login":
+                return self.login(data)
+            if url.path == "/logout":
+                server.auth.logout(self.token())
+                return self.result({}, self.cookie("", 0))
+            if not self.authorized():
+                return self.denied()
             allowed, boxes = shared_accounts(archive, server.shares)
             if url.path == "/prefs":
                 if not allowed:
@@ -186,6 +255,9 @@ class Request(BaseHTTPRequestHandler):
             if data["action"] in ("send", "draft"):
                 return self.result(live.submit(data))
             return self.result(live.change(data))
+        # Everything that follows gives access to mail: nothing without a session.
+        if not self.authorized():
+            return self.denied()
         args = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=10).items()}
         allowed, boxes = shared_accounts(archive, server.shares)
         if url.path == "/profile":
@@ -277,8 +349,27 @@ class Request(BaseHTTPRequestHandler):
                          files=[item.name for item in items]))
 
 
+def tls_self_test():
+    """Certificate creation and one verified TLS request, so that the EXE is known to contain both."""
+    data = web_cert.create("127.0.0.1")
+    trusted = ssl.create_default_context(cadata=data["authority"])
+    with Viewer(None, "127.0.0.1", 0, tls=web_cert.context(data)) as server:
+        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        try:
+            client = HTTPSConnection(*server.server_address, timeout=10, context=trusted)
+            try:
+                client.request("GET", "/")
+                return client.getresponse().status == 200
+            finally:
+                client.close()
+        finally:
+            server.shutdown()
+
+
 def web_self_test():
     """Exercise the packaged HTTP handler before signing, without accessing any archive."""
+    if not tls_self_test():
+        return False
     with Viewer(None, "127.0.0.1", 0) as server:
         threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
         try:
@@ -305,18 +396,23 @@ class WebAccess:
         self.server = self.window = None
         self.host, self.port, self.shares, self.running = "127.0.0.1", 8787, {}, False
         self.inactive = {}
+        self.password = None
+        self.auth = Auth(data / "websitzungen.json")
+        self.certificate = data / "webzertifikat.dat"
         try:
             config = json.loads(unseal(self.path.read_bytes()))
             self.host, self.port = config["host"], config["port"]
             self.shares, self.running = config["shares"], config["running"]
             self.inactive = config.get("inactive", {})
+            self.password = self.auth.record = config.get("password")
         except FileNotFoundError:
             pass
         except (OSError, ValueError, KeyError, TypeError):
             messagebox.showwarning("Webzugriff", "Einstellungen nicht lesbar. Webzugriff bleibt aus.", parent=root)
 
     def save(self):
-        data = dict(host=self.host, port=self.port, shares=self.shares, inactive=self.inactive, running=self.running)
+        data = dict(host=self.host, port=self.port, shares=self.shares, inactive=self.inactive, running=self.running,
+                    password=self.password)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_bytes(seal(json.dumps(data).encode()))
         tmp.replace(self.path)
@@ -351,8 +447,11 @@ class WebAccess:
             raise ValueError("Bitte mindestens ein Postfach auswählen.")
         if not 1 <= self.port <= 65535:
             raise ValueError("Bitte einen Port von 1 bis 65535 wählen.")
+        tls = None
+        if not ipaddress.ip_address(self.host).is_loopback:
+            tls = web_cert.context(web_cert.load_or_create(self.certificate, self.host, seal, unseal))
         self.server = Viewer(self.archive, self.host, self.port, self.shares,
-                                 self.path.with_name("webansicht.json"))
+                             self.path.with_name("webansicht.json"), self.auth, tls)
         threading.Thread(target=self.server.serve_forever, args=(0.1,), daemon=True).start()
         self.caption.set("Web aktiv …")
 
@@ -371,6 +470,53 @@ class WebAccess:
             self.server.server_close()
             self.server = None
             self.caption.set("Webzugriff …")
+
+    def set_password(self, password):
+        self.password = self.auth.record = password_record(password)
+        self.auth.clear()
+        self.persist()
+
+    def password_dialog(self, parent, done):
+        win = tk.Toplevel(parent)
+        win.title("Passwort für den Webzugriff")
+        win.transient(parent)
+        panel = ttk.Frame(win, padding=16)
+        panel.pack()
+        entries = []
+        for row, label in enumerate(("Neues Passwort", "Wiederholen")):
+            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", padx=6)
+            entry = ttk.Entry(panel, width=30, show="*")
+            entry.grid(row=row, column=1, pady=3)
+            entries.append(entry)
+        ttk.Label(panel, text="Mindestens 8 Zeichen. Alle Geräte müssen sich danach neu anmelden.").grid(
+            columnspan=2, pady=10)
+
+        def store(_=None):
+            first, second = entries[0].get(), entries[1].get()
+            if not 8 <= len(first) <= 200 or first != second:
+                messagebox.showerror("Passwort", "Mindestens 8 Zeichen, zweimal gleich eingeben.", parent=win)
+                return
+            self.set_password(first)
+            win.destroy()
+            done()
+
+        ttk.Button(panel, text="Speichern", command=store).grid(columnspan=2)
+        win.bind("<Return>", store)
+        entries[0].focus_set()
+        win.grab_set()
+
+    def export_authority(self, parent, host):
+        try:
+            if ipaddress.ip_address(host).is_loopback:
+                raise ValueError("Bitte zuerst die Netzwerkadresse wählen, nicht 127.0.0.1.")
+            data = web_cert.load_or_create(self.certificate, host, seal, unseal)
+            path = filedialog.asksaveasfilename(parent=parent, title="Zertifikat speichern",
+                                                defaultextension=".crt", initialfile="SuperNMail-CA.crt",
+                                                filetypes=[("Zertifikat", "*.crt")])
+            if path:
+                Path(path).write_text(data["authority"], encoding="ascii")
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Zertifikat", str(exc), parent=parent)
 
     def smtp_settings(self, parent, account, ident):
         previous = self.shares.get(ident, {})
@@ -417,8 +563,24 @@ class WebAccess:
         panel = ttk.Frame(win, padding=18)
         panel.pack(fill="both", expand=True)
         ttk.Label(panel, text="Postfächer für den Webzugriff auswählen", font=("Segoe UI", 12, "bold")).pack(anchor="w")
-        ttk.Label(panel, text="Ohne Anmeldung kann jeder mit Netzwerkzugriff ausgewählte Postfächer lesen,\n"
-                  "ändern und zum Senden nutzen. HTTP ist unverschlüsselt. Nur im vertrauten LAN nutzen.").pack(anchor="w", pady=6)
+        ttk.Label(panel, text="Im Netz ist der Webzugriff verschlüsselt (HTTPS) und verlangt ein Passwort.\n"
+                  "Nur auf diesem PC (127.0.0.1) geht es auch ohne. Nur im vertrauten LAN nutzen.").pack(anchor="w", pady=6)
+        security = ttk.Frame(panel)
+        security.pack(fill="x", pady=(0, 4))
+        status = ttk.Label(security)
+        status.pack(side="left", padx=(0, 8))
+
+        def password_state():
+            status.configure(text="Passwort: festgelegt" if self.password else "Passwort: noch keines")
+
+        def sign_out():
+            self.auth.clear()
+            messagebox.showinfo("Webzugriff", "Alle Geräte sind abgemeldet.", parent=win)
+
+        ttk.Button(security, text="Passwort festlegen …",
+                   command=lambda: self.password_dialog(win, password_state)).pack(side="left")
+        ttk.Button(security, text="Alle Geräte abmelden", command=sign_out).pack(side="left", padx=6)
+        password_state()
         try:
             hosts = sorted({ip for ip in socket.gethostbyname_ex(socket.gethostname())[2] if local(ip)})
         except OSError:
@@ -500,4 +662,6 @@ class WebAccess:
         toggle.pack(side="left")
         launch = ttk.Button(panel, text="Im Browser öffnen", command=lambda: webbrowser.open(url.get()))
         launch.pack(side="right")
+        ttk.Button(panel, text="Zertifikat speichern …",
+                   command=lambda: self.export_authority(win, host.get())).pack(side="right", padx=8)
         update()

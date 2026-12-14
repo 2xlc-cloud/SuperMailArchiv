@@ -53,12 +53,17 @@ function button(label,action,cls) {
   return n;
 }
 async function request(path,params={},binary=false) {
-  const post = path === "/action" || path === "/prefs" && Object.keys(params).length > 0;
+  const post = ["/action","/login","/logout"].includes(path) || path === "/prefs" && Object.keys(params).length > 0;
   const headers = {};
   if (post) headers["Content-Type"] = "application/json";
   const response = await fetch(post ? path : path + "?" + new URLSearchParams(params), {
     headers, method:post ? "POST":"GET", body:post ? JSON.stringify(params):undefined
   }).catch(() => { throw Error("Verbindung unterbrochen. Vor erneutem Versand Postfach prüfen."); });
+  if (response.status === 401) {
+    const text = await response.text();
+    showLogin(text);
+    throw Error(text || "Bitte anmelden.");
+  }
   if (response.status === 403) throw Error("Postfach nicht mehr freigegeben. Bitte aktualisieren.");
   if (!response.ok) throw Error(response.status === 422 ? await response.text() :
     response.status === 404 ? "Nachricht nicht mehr vorhanden." :
@@ -948,6 +953,32 @@ $("#subject").onkeydown = e=>{ if (e.key === "Enter" && !e.ctrlKey && !e.metaKey
 $("#compose").onclick = ()=>compose();
 form.onsubmit = e=>{ e.preventDefault(); submit("send"); };
 $("#draft").onclick = ()=>submit("draft");
+// Lies over everything, so that a started message survives an expired session.
+const login = $("#login");
+function showLogin(setup) {
+  $("#loginText").textContent = setup;
+  $("#loginFields").hidden = !!setup;
+  if (login.open) return;
+  login.showModal();
+  if (!setup) $("#password").focus();
+}
+login.oncancel = e=>e.preventDefault();
+// A repeated Escape would otherwise close the dialog despite oncancel.
+login.onkeydown = e=>{ if (e.key === "Escape") e.preventDefault(); };
+$("#loginForm").onsubmit = async e=>{
+  e.preventDefault();
+  if ($("#loginFields").hidden) return location.reload();
+  try {
+    await request("/login",{password:$("#password").value,remember:$("#stay").checked});
+    $("#password").value = "";
+    login.close();
+    if (main.hidden) start(); else refresh();
+  } catch (error) { $("#loginText").textContent = error.message; }
+};
+$("#logout").onclick = async ()=>{
+  try { await request("/logout",{end:true}); location.reload(); }
+  catch (error) { toast(error.message); }
+};
 async function start() {
   $("#retry").hidden = true;
   try {
