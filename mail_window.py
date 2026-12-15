@@ -9,7 +9,7 @@ from email.parser import BytesParser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from appearance import PALETTES, style_native_widgets
+from appearance import FONT, PALETTES, style_native_widgets
 from archive import display_text
 from attachments import AttachmentPane, write_temporary
 from html_view import HtmlView
@@ -55,10 +55,10 @@ class Original:
 class LinkText(ttk.Frame):
     """Read-only text with a scrollbar; web and mail addresses are clickable."""
 
-    def __init__(self, parent, status, font=("Segoe UI", 10), links=True, wrap="word"):
+    def __init__(self, parent, status, font=None, links=True, wrap="word"):
         super().__init__(parent)
         self.status = status
-        self.text = tk.Text(self, wrap=wrap, font=font, padx=11, pady=9, state="disabled")
+        self.text = tk.Text(self, wrap=wrap, font=font or (FONT["family"], 10), padx=11, pady=9, state="disabled")
         scroll = ttk.Scrollbar(self, command=self.text.yview)
         self.text.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")

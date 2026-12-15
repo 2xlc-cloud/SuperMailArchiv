@@ -8,7 +8,7 @@ from pathlib import Path
 from app_info import APP_NAME, LEGACY_NAMES
 from appearance import THEMES
 
-DEFAULTS = {"theme": "dark", "tray": True, "start_hidden": True, "interval": 0, "developer": False,
+DEFAULTS = {"theme": "supernsync", "font": "Consolas", "design_version": 0, "tray": True, "start_hidden": True, "interval": 0, "developer": False,
             "sort": "date", "sort_descending": True, "check_updates": True, "spam_threshold": 5,
             # Tab Datenbank: chosen archive folder ("" = standard archive; an archive file chosen with 1.16/1.17 is
             # converted next to it), backup folder or file to restore at the next start,

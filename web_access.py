@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from archive import attachments_from, display_text, safe_parse_mail, spam_info
 from webmail import Mailbox, MailError, list_page, spam_note
 from settings import Settings
+from appearance import FONT
 from program_icon import png_logo
 from web_prefs import Preferences, IDLE_MINUTES
 from web_auth import Auth, Locked, password_record, REMEMBERED, IDLE
@@ -427,6 +428,36 @@ def web_self_test():
             server.shutdown()
 
 
+def serve_configured(data, archive):
+    """For the Windows service: start the webmailer as set up in the program, or None if it is switched off."""
+    data = Path(data)
+    try:
+        config = json.loads(unseal((data / "webzugriff.dat").read_bytes()))
+    except (OSError, ValueError):
+        return None
+    if not (config.get("running") and config.get("shares")):
+        return None
+    host, port = config["host"], config["port"]
+    auth = Auth(data / "websitzungen.json")
+    auth.record = config.get("password")
+    tls = None
+    if not ipaddress.ip_address(host).is_loopback:
+        tls = web_cert.context(web_cert.load_or_create(data / "webzertifikat.dat", host, seal, unseal))
+    server = Viewer(archive, host, port, config["shares"], data / "webansicht.json", auth, tls)
+    threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True).start()
+    return server
+
+
+def served_by_service():
+    """True while the Windows service runs the webmailer (then the program must not start its own)."""
+    try:
+        import service_management
+        info = service_management.service_info()
+    except Exception:
+        return False
+    return info.own and info.state in ("Running", "StartPending") and info.web
+
+
 class WebAccess:
     def __init__(self, root, archive, data):
         self.root, self.archive = root, archive
@@ -495,6 +526,9 @@ class WebAccess:
         self.caption.set("Web aktiv …")
 
     def restore(self):
+        if self.running and self.shares and served_by_service():
+            self.caption.set("Webzugriff im Dienst")
+            return
         if self.running and self.shares:
             try:
                 self.start()
@@ -601,7 +635,7 @@ class WebAccess:
         win.transient(self.root)
         panel = ttk.Frame(win, padding=18)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="Postfächer für den Webzugriff auswählen", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        ttk.Label(panel, text="Postfächer für den Webzugriff auswählen", font=(FONT["family"], 12, "bold")).pack(anchor="w")
         ttk.Label(panel, text="Im Netz ist der Webzugriff verschlüsselt (HTTPS) und verlangt ein Passwort.\n"
                   "Nur auf diesem PC (127.0.0.1) geht es auch ohne. Nur im vertrauten LAN nutzen.").pack(anchor="w", pady=6)
         security = ttk.Frame(panel)

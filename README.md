@@ -15,6 +15,20 @@ Aus dem Quellcode starten:
 5. Im Reiter **Konten** IMAP-Server, TLS-Port und Benutzername hinterlegen. Standardmäßig verwendet die App Port 993.
 6. Das Passwort oder App-Passwort eingeben und **Abrufen** wählen. Konten mit ausschließlich OAuth werden derzeit nicht unterstützt.
 
+## Windows-Dienst (ab 1.50.0)
+
+Unter **Einstellungen → Automatischer Abruf → Windows-Dienst …** (Administratorrechte nötig, Windows fragt nach) lässt sich SuperNMail als Dienst einrichten, der auch ohne Anmeldung bei Windows läuft, zum Beispiel direkt nach dem Hochfahren des PCs. Das Fenster stammt aus SuperNSync: Installieren, Starten, Stoppen, Neu starten, Deinstallieren, Dienstkonto speichern und „Anmelden als Dienst erlauben“.
+
+- **Abruf:** Der Dienst ruft alle Konten mit gespeichertem Passwort im eingestellten Abstand (1 bis 1440 Minuten) ab. Der erste Abruf folgt eine Minute nach dem Start. Fehler meldet er wie das Programm per Pushover. Das Dienstprotokoll steht im Datenordner (`Dienst.log`).
+- **Webzugriff (optional):** Mit „Webzugriff im Dienst bereitstellen“ startet der Dienst den Webzugriff so, wie er im Programm eingerichtet ist (Postfächer, Adresse, Passwort). Das Programm startet dann keinen eigenen Webzugriff.
+- **Dienstkonto:** Der Dienst muss unter dem Windows-Konto laufen, mit dem SuperNMail eingerichtet wurde, denn nur dieses kann die gespeicherten Passwörter lesen. Das Konto braucht ein Windows-Kennwort. Das Kennwort wird nur an Windows übergeben, nicht gespeichert.
+- **Nie zwei Abrufe gleichzeitig:** Programm und Dienst teilen sich eine Sperre. Ruft der Dienst gerade ab, meldet das Programm das und lässt den Abruf aus (und umgekehrt).
+- Nach einem Update läuft der Dienst mit der alten Version weiter, bis er unter **Neu starten** neu gestartet wird.
+
+## Design (ab 1.50.0)
+
+Standard ist jetzt das Design **SuperNSync** (flaches Grau mit blauem Akzent) mit der Schriftart **Consolas**. Beides lässt sich unter **Design …** ändern; die Schriftart gilt für das ganze Programm. Einmalig beim ersten Start mit 1.50.0 wird diese Einstellung übernommen.
+
 ## Webzugriff im lokalen Netz
 
 1. Eine laufende ältere Instanz über das Symbol im Infobereich **beenden**. Die neue App starten und oben **Webzugriff …** öffnen.

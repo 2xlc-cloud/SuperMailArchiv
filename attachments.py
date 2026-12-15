@@ -12,7 +12,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from archive import attachments_from
-from appearance import PALETTES, style_native_widgets
+from appearance import FONT, PALETTES, style_native_widgets
 from thumbnails import pdf_pages, preview_image, shell_image
 
 
@@ -283,7 +283,7 @@ class AttachmentPane(ttk.Frame):
                 content = data[:1_000_000].decode("utf-8", errors="replace")
             if len(data) > 1_000_000:
                 content += "\n\n[Vorschau gekürzt]"
-            text = tk.Text(window, wrap="word", font=("Segoe UI", 10), padx=12, pady=10)
+            text = tk.Text(window, wrap="word", font=(FONT["family"], 10), padx=12, pady=10)
             scroll = ttk.Scrollbar(window, command=text.yview)
             text.configure(yscrollcommand=scroll.set)
             scroll.pack(side="right", fill="y")

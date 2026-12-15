@@ -2,7 +2,9 @@
 import tkinter as tk
 from tkinter import ttk
 
-from appearance import PALETTES, THEMES, style_native_widgets, theme_label
+from tkinter import font as tkfont
+
+from appearance import FONT, PALETTES, THEMES, style_native_widgets, theme_label
 
 
 def swatch(master, palette, width=64, height=18):
@@ -23,6 +25,7 @@ class ThemeDialog(tk.Toplevel):
         super().__init__(app.root)
         self.app = app
         self.original = app.theme
+        self.original_font = FONT["family"]
         self.title("Design wählen")
         self.transient(app.root)
         self.resizable(False, True)
@@ -45,6 +48,14 @@ class ThemeDialog(tk.Toplevel):
         ttk.Button(actions, text="Übernehmen", style="Accent.TButton", command=self.accept).pack(
             side="right", padx=(0, 8))
 
+        family = ttk.Frame(page)
+        family.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Label(family, text="Schriftart:").pack(side="left")
+        self.font_choice = tk.StringVar(value=self.original_font)
+        fonts = sorted({name for name in tkfont.families(app.root) if not name.startswith("@")}, key=str.casefold)
+        box = ttk.Combobox(family, textvariable=self.font_choice, values=fonts, state="readonly", width=30)
+        box.pack(side="left", padx=(8, 0))
+        box.bind("<<ComboboxSelected>>", lambda _: self.app.show_font(self.font_choice.get()))
         lists = ttk.Frame(page)
         lists.pack(fill="both", expand=True)
         self.images = {key: swatch(self, PALETTES[key]) for key in THEMES}
@@ -78,8 +89,10 @@ class ThemeDialog(tk.Toplevel):
 
     def accept(self):
         self.app.set_theme(self.chosen())
+        self.app.set_font(self.font_choice.get())
         self.destroy()
 
     def cancel(self):
         self.app.show_theme(self.original)
+        self.app.show_font(self.original_font)
         self.destroy()

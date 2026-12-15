@@ -16,7 +16,7 @@ from tkinter import filedialog, font as tkfont, messagebox, simpledialog, ttk
 from app_info import APP_NAME, VERSION_TEXT
 from archive import (Account, clean_password, display_text, has_attachments, resolve_period, sender_address,
                      spam_info)
-from appearance import PALETTES, apply_theme, theme_label
+from appearance import FONT, PALETTES, apply_theme, set_font, theme_label
 from attachments import AttachmentPane, remove_old_temporary_files
 from archive_set import ArchiveSet
 from database_tab import DatabaseTab
@@ -27,8 +27,10 @@ import pushover
 from settings import (INTERVALS, MINIMIZED_ARGUMENT, SPAM_THRESHOLDS, Settings, autostart_command, autostart_entry,
                       migrate_autostart, set_autostart)
 from tray import TrayIcon, signal_running_instance
+import service_management
 import transfer
 import updater
+from sync_lock import SyncLock
 from web_access import WebAccess, web_self_test
 
 
@@ -43,6 +45,13 @@ class MailArchive(DatabaseTab):
         self.data = data
         self.import_note = transfer.apply_pending(data)  # Settings of an import, before they are read.
         self.settings = Settings(data)
+        if self.settings["design_version"] < 1:  # 1.50.0: the design and font of SuperNSync, once.
+            for key, value in (("theme", "supernsync"), ("font", "Consolas"), ("design_version", 1)):
+                try:
+                    self.settings.set(key, value)
+                except OSError:
+                    self.settings.values[key] = value
+        set_font(self.settings["font"])
         migrate_autostart()  # Autostart entry from before a renaming.
         self.events = queue.Queue()
         # Created first: its hidden window marks the running instance, also during a long conversion below.
@@ -125,6 +134,17 @@ class MailArchive(DatabaseTab):
             self.theme = name
             self.update_theme()
 
+    def show_font(self, family):
+        """Show a font in the whole program without saving it (preview while choosing)."""
+        if family != FONT["family"]:
+            set_font(family)
+            self.update_theme()
+            self.body.configure(font=(family, 10))
+
+    def set_font(self, family):
+        self.show_font(family)
+        self.save_setting("font", family)
+
     def set_theme(self, name):
         if name not in PALETTES:
             return
@@ -141,7 +161,7 @@ class MailArchive(DatabaseTab):
         header = ttk.Frame(self.root, padding=(16, 12, 16, 4))
         header.pack(fill="x")
         # Logo (1.24.0) as high as the title line; it is drawn for the screen's scaling, so it stays sharp.
-        size = tkfont.Font(root=self.root, family="Segoe UI", size=18, weight="bold").metrics("linespace")
+        size = tkfont.Font(root=self.root, family=FONT["family"], size=18, weight="bold").metrics("linespace")
         self.logo = tk.PhotoImage(master=self.root, data=base64.b64encode(png_logo(size)).decode("ascii"))
         self.logo_label = ttk.Label(header, image=self.logo, style="Title.TLabel")
         self.logo_label.pack(side="left", padx=(0, 10))
@@ -277,7 +297,7 @@ class MailArchive(DatabaseTab):
         self.attachments = AttachmentPane(self.preview_tabs, self.theme)
         self.preview_tabs.add(message, text="Nachricht")
         self.preview_tabs.add(self.attachments, text="Anhänge")
-        self.body = tk.Text(message, wrap="word", font=("Segoe UI", 10), padx=11, pady=9, width=36,
+        self.body = tk.Text(message, wrap="word", font=(FONT["family"], 10), padx=11, pady=9, width=36,
                             height=6 if self.settings["preview_position"] == "bottom" else 24, state="disabled")
         scroll = ttk.Scrollbar(message, command=self.body.yview)
         self.body.configure(yscrollcommand=scroll.set)
@@ -333,6 +353,11 @@ class MailArchive(DatabaseTab):
         hint.pack(anchor="w", fill="x", pady=(6, 0))
         hint.bind("<Configure>", lambda event: hint.configure(wraplength=event.width))
         self.build_pushover(automatic)
+        service_row = ttk.Frame(automatic)
+        service_row.pack(fill="x", pady=(8, 0))
+        ttk.Button(service_row, text="Windows-Dienst …", command=self.manage_service).pack(side="left")
+        ttk.Label(service_row, style="Muted.TLabel", text="  Abruf (und auf Wunsch Webzugriff) ohne Anmeldung "
+                  "bei Windows; braucht Administratorrechte.").pack(side="left")
 
         developer = ttk.LabelFrame(page, text=" Entwicklermodus ", padding=10)
         developer.pack(fill="x", pady=(10, 0), side="bottom")
@@ -416,6 +441,13 @@ class MailArchive(DatabaseTab):
                 self.events.put(("pushover_test", str(error)))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def manage_service(self):
+        try:
+            service_management.launch_elevated()
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1223:  # Not: the user declined the consent window.
+                messagebox.showerror("Windows-Dienst", str(error), parent=self.root)
 
     def change_interval(self):
         minutes = list(INTERVALS)[self.interval_choice.current()]
@@ -1484,7 +1516,7 @@ class MailArchive(DatabaseTab):
 
     def fit_width(self, key):
         """Just wide enough for the column's values and heading (in screen pixels, so it follows the scaling)."""
-        text = tkfont.Font(root=self.root, family="Segoe UI", size=9)
+        text = tkfont.Font(root=self.root, family=FONT["family"], size=9)
         label = self.COLUMNS[key][0]
         needed = max([text.measure(sample) for sample in self.SAMPLES[key]] + [text.measure(label + " ▼")])
         return needed + text.measure("000")  # Cell padding of the table plus a small gap to the next column.
@@ -1816,6 +1848,11 @@ class MailArchive(DatabaseTab):
         def work():
             saved, missing, failed, errors = 0, 0, 0, []
             problems = []  # Short texts for the Pushover message.
+            lock = SyncLock()
+            if not lock.acquire():  # The Windows service is fetching at this moment.
+                self.events.put(("done", (0, 0, 0, [("Windows-Dienst", "Der Windows-Dienst ruft gerade ab. "
+                                                    "Bitte gleich noch einmal versuchen.")])))
+                return
             for key, account, password in jobs:
                 if self.cancelled.is_set():
                     break
@@ -1831,6 +1868,7 @@ class MailArchive(DatabaseTab):
                 except Exception as error:
                     errors.append((account.user, str(error) or type(error).__name__))
                     problems.append(f"{account.user}: {pushover.describe(error, account.host)}")
+            lock.release()
             self.events.put(("done", (saved, missing, failed, errors)))
             # Only unattended runs are reported; a stopped run says nothing about the state.
             if automatic and not self.cancelled.is_set():
@@ -2040,6 +2078,14 @@ if __name__ == "__main__":
             MIMEText("Update").as_bytes()
         except Exception:
             sys.exit(1)
+        sys.exit(0)
+    if sys.argv[1:3] == ["--run", "service"]:  # The Windows service: no window, no other instance check.
+        import mail_service
+        sys.exit(mail_service.main(sys.argv[3:]))
+    if "--manage-service" in sys.argv[1:]:  # Started with administrator rights from the settings.
+        import service_dialog
+        _settings = Settings(DATA)
+        service_dialog.manage(DATA, _settings["theme"], _settings["font"])
         sys.exit(0)
     if "--test-web" in sys.argv[1:]:
         sys.exit(0 if web_self_test() else 1)

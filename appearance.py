@@ -1,6 +1,7 @@
 """Appearance shared with the SuperPyBackup desktop app."""
 import ctypes
 import tkinter as tk
+from tkinter import font as tkfont
 from ctypes import wintypes
 from tkinter import ttk
 
@@ -9,6 +10,8 @@ from tkinter import ttk
 # buttons, borders, selection, muted text) is derived below, with the contrast of text, links and selections
 # checked, so every design stays readable. Mostly dark designs; "light" is the classic bright one.
 THEMES = {
+    # The design of SuperNSync (since 1.50.0 the standard): flat grey, blue accent.
+    "supernsync": ("SuperNSync", "#1e1e1e", "#2b2b2b", "#e0e0e0", "#3d8bd9"),
     "dark": ("Nachtblau (Standard)", "#1b1e24", "#14171c", "#e6eaf2", "#4c8dff"),
     "graphite": ("Graphit", "#202124", "#17181a", "#e8eaed", "#8ab4f8"),
     "anthracite": ("Anthrazit", "#262626", "#1c1c1c", "#ececec", "#9e9e9e"),
@@ -30,6 +33,14 @@ THEMES = {
     "fog": ("Nebelgrau", "#3a3d42", "#2f3236", "#f1f2f4", "#8fb8ff"),
     "light": ("Hell", "#f0f0f0", "#ffffff", "#1a1a1a", "#0067c0"),
 }
+
+
+# Font family of the whole program (setting "font"); changed with set_font().
+FONT = {"family": "Segoe UI"}
+
+
+def set_font(family):
+    FONT["family"] = family or "Segoe UI"
 
 
 def _rgb(color):
@@ -91,6 +102,9 @@ def build_palette(bg, field, fg, accent):
 
 PALETTES = {key: build_palette(*colors[1:]) for key, colors in THEMES.items()}
 # The original designs keep their exact colours.
+PALETTES["supernsync"].update(panel="#333333", muted="#a9a9a9", border="#484848", select="#264f78",
+                               button="#333333", hover=mix("#333333", "#3d8bd9", 0.18),
+                               disabled=mix("#a9a9a9", "#1e1e1e", 0.22), on_accent="#ffffff")
 PALETTES["dark"].update(panel="#232830", muted="#9aa4b5", border="#3a4250", select="#2f5fb3", button="#2b313b",
                         hover="#38404d", disabled="#6b7585", on_accent="#10141a")
 PALETTES["light"].update(panel="#f0f0f0", muted="#555555", border="#adadad", select="#0063b1", button="#e1e1e1",
@@ -106,21 +120,26 @@ def apply_theme(root, name):
     bg, panel, field, fg = (palette[key] for key in ("bg", "panel", "field", "fg"))
     accent, border, selection = (palette[key] for key in ("accent", "border", "select"))
     button, hover, disabled = (palette[key] for key in ("button", "hover", "disabled"))
+    for named in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont"):
+        try:
+            tkfont.nametofont(named, root=root).configure(family=FONT["family"])
+        except tk.TclError:
+            pass
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure(".", background=bg, foreground=fg, fieldbackground=field, bordercolor=border,
                     lightcolor=border, darkcolor=border, troughcolor=panel, focuscolor=accent,
-                    insertcolor=fg, selectbackground=selection, selectforeground="white", font=("Segoe UI", 9))
+                    insertcolor=fg, selectbackground=selection, selectforeground="white", font=(FONT["family"], 9))
     style.configure("TFrame", background=bg)
     style.configure("TLabel", background=bg, foreground=fg)
-    style.configure("Title.TLabel", font=("Segoe UI", 18, "bold"))
-    style.configure("Preview.TLabel", font=("Segoe UI", 13, "bold"))
+    style.configure("Title.TLabel", font=(FONT["family"], 18, "bold"))
+    style.configure("Preview.TLabel", font=(FONT["family"], 13, "bold"))
     style.configure("Muted.TLabel", foreground=palette["muted"])
     style.configure("Developer.TLabel", foreground=palette["warning"],
-                    font=("Segoe UI", 10, "bold"))
+                    font=(FONT["family"], 10, "bold"))
     style.configure("Status.TLabel", relief="sunken", padding=(8, 3))
     style.configure("TLabelframe", background=bg, bordercolor=border)
-    style.configure("TLabelframe.Label", background=bg, foreground=accent, font=("Segoe UI", 9, "bold"))
+    style.configure("TLabelframe.Label", background=bg, foreground=accent, font=(FONT["family"], 9, "bold"))
 
     style.configure("TButton", background=button, padding=(10, 4), relief="flat")
     style.map("TButton", background=[("disabled", panel), ("pressed", selection), ("active", hover)],
@@ -129,9 +148,9 @@ def apply_theme(root, name):
     # Dark or white text, whichever contrasts more with the design's accent colour.
     primary_foreground = palette["on_accent"] if palette["dark"] else fg
     # Small buttons, e.g. paging above the mail list.
-    style.configure("Small.TButton", padding=(8, 1), font=("Segoe UI", 8))
+    style.configure("Small.TButton", padding=(8, 1), font=(FONT["family"], 8))
     style.configure("Accent.TButton", background=primary_background, foreground=primary_foreground,
-                    font=("Segoe UI", 10, "bold"), padding=(14, 8))
+                    font=(FONT["family"], 10, "bold"), padding=(14, 8))
     style.map("Accent.TButton", background=[("disabled", panel), ("pressed", selection),
                                           ("active", mix(accent, "#ffffff", 0.2) if palette["dark"] else hover)],
               foreground=[("disabled", disabled), ("pressed", "white")])
@@ -159,7 +178,8 @@ def apply_theme(root, name):
                     padding=(14, 6), bordercolor=border)
     style.map("TNotebook.Tab", background=[("selected", bg), ("active", hover)],
               foreground=[("selected", fg)], expand=[("selected", (0, 0, 0, 2))])
-    style.configure("Treeview", background=field, fieldbackground=field, rowheight=24)
+    style.configure("Treeview", background=field, fieldbackground=field,
+                    rowheight=max(24, tkfont.Font(root=root, family=FONT["family"], size=9).metrics("linespace") + 8))
     style.map("Treeview", background=[("selected", selection)], foreground=[("selected", "white")])
     style.configure("Treeview.Heading", background=button, relief="flat", padding=4)
     style.map("Treeview.Heading", background=[("active", hover)])
