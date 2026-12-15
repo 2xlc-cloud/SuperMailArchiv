@@ -118,6 +118,9 @@ Der Reiter **Datenbank** zeigt und pflegt den Archivordner:
 - **Komprimieren:** Schreibt die Konto-Dateien neu und gibt ungenutzten Platz frei (VACUUM), z. B. nach dem Löschen im Entwicklermodus.
 - **Suchindex neu aufbauen:** Leert den Suchindex aller Konto-Dateien; die App baut ihn im Hintergrund neu auf.
 
+- **Alles exportieren …** (ab 1.49.0): Packt Einstellungen (Programm, Webansicht, Webzugriff samt Zertifikat, Pushover), alle Konto-Dateien des Archivs und das Programm selbst (`SuperNMail.exe`) in eine ZIP-Datei. Die gespeicherten Passwörter (Mailkonten, Webzugriff, Pushover) sind an den Windows-Benutzer gebunden; im Export liegen sie deshalb unter einem **Export-Passwort** (mindestens 8 Zeichen; PBKDF2, Schlüsselstrom aus HMAC-SHA256, Prüfwert gegen Veränderung). **Die Mails im Export sind nicht verschlüsselt**, die Datei gehört an einen sicheren Ort. Der Export braucht am Ziel etwa die Größe des Archivs plus die der größten Konto-Datei.
+- **Alles importieren …**: Wählt eine solche ZIP-Datei, fragt das Export-Passwort ab und entpackt sie in einen Ordner `Import <Datum>` im Datenordner (dafür etwa doppelt so viel Platz wie das Archiv). Beim anschließenden Neustart werden Einstellungen und Archiv ersetzt; die bisherigen Einstellungen liegen in `vor-Import <Datum>`, die bisherigen Konto-Dateien in `vor-Wiederherstellung <Datum>`. Der Archivordner dieses PCs bleibt gewählt, angemeldete Browser müssen sich neu anmelden. Das Programm in der ZIP-Datei wird nicht eingespielt: Auf einem neuen PC `SuperNMail.exe` aus der ZIP-Datei starten und dann importieren. Beim Webzugriff gilt die gespeicherte IP-Adresse des alten PCs; ist sie hier eine andere, den Webzugriff neu einrichten.
+
 Während eines Abrufs ist keine Sicherung oder Wartung möglich und umgekehrt; der automatische Abruf wartet. Prüfen, Komprimieren und Sichern lassen sich abbrechen; nicht bearbeitete Dateien bleiben dann unverändert.
 
 ### Umstellung auf eine Datei je Konto (1.18.0)

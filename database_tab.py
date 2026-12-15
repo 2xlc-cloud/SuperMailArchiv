@@ -9,9 +9,10 @@ import time
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import maintenance
+import transfer
 from app_info import APP_NAME
 from appearance import apply_theme
 from archive_set import account_files
@@ -73,6 +74,7 @@ class DatabaseTab:
             try:
                 kept = self.with_progress("Sicherung wird eingespielt …", lambda progress: maintenance.restore_archive(
                     folder, Path(source), progress))
+                transfer.finish_restore(source)
                 note = ("info", "Sicherung wiederherstellen", f"Die Sicherung wurde eingespielt:\n{source}" +
                         (f"\n\nDas bisherige Archiv wurde aufbewahrt in:\n{kept}" if kept else ""))
             except (OSError, ValueError, maintenance.sqlite3.Error) as error:
@@ -187,6 +189,13 @@ class DatabaseTab:
         for text, command in (("Sicherung erstellen …", self.create_backup),
                               ("Sicherung wiederherstellen …", self.restore_backup)):
             button = ttk.Button(backup, text=text, command=command)
+            button.pack(side="left", padx=(0, 6))
+            self.maintenance_buttons.append(button)
+        move = ttk.Frame(files)
+        move.pack(fill="x", pady=(6, 0))
+        for text, command in (("Alles exportieren …", self.export_everything),
+                              ("Alles importieren …", self.import_everything)):
+            button = ttk.Button(move, text=text, command=command)
             button.pack(side="left", padx=(0, 6))
             self.maintenance_buttons.append(button)
         self.last_backup_label = ttk.Label(files, style="Muted.TLabel", justify="left")
@@ -485,6 +494,75 @@ class DatabaseTab:
             return
         self.save_setting("restore_from", str(source))
         self.restart()
+
+    # --- Export and import of everything ---------------------------------------------------------------------
+
+    def export_everything(self):
+        if self.busy:
+            messagebox.showinfo("Export", "Bitte warte, bis der laufende Abruf beendet ist.", parent=self.root)
+            return
+        target = filedialog.asksaveasfilename(
+            parent=self.root, title="Export speichern", defaultextension=".zip", initialfile=transfer.default_name(),
+            filetypes=[("ZIP-Datei", "*.zip")])
+        if not target:
+            return
+        messagebox.showinfo(
+            "Export", "Der Export enthält Einstellungen, alle Archive und das Programm. Gespeicherte Passwörter "
+            "(Mailkonten, Webzugriff, Pushover) werden mit einem Export-Passwort verschlüsselt; die Mails selbst "
+            "nicht. Bitte die Datei sicher aufbewahren.", parent=self.root)
+        password = simpledialog.askstring("Export", "Export-Passwort (mindestens 8 Zeichen):", show="*", parent=self.root)
+        if not password:
+            return
+        if len(password) < 8:
+            messagebox.showerror("Export", "Das Export-Passwort ist zu kurz.", parent=self.root)
+            return
+        if simpledialog.askstring("Export", "Export-Passwort wiederholen:", show="*", parent=self.root) != password:
+            messagebox.showerror("Export", "Die Passwörter sind nicht gleich.", parent=self.root)
+            return
+        target = Path(target)
+
+        def finished(size):
+            text = f"Export erstellt ({size_text(size)})"
+            self.maintenance_info.configure(text=f"{text}: {target}")
+            self.status.set(text)
+
+        self.run_maintenance("Export", lambda progress, cancel: transfer.export_all(
+            self.data, self.archive.files(), target, password, progress, cancel), finished)
+
+    def import_everything(self):
+        if self.busy:
+            messagebox.showinfo("Import", "Bitte warte, bis der laufende Abruf beendet ist.", parent=self.root)
+            return
+        source = filedialog.askopenfilename(parent=self.root, title="Export-Datei wählen",
+                                            filetypes=[("ZIP-Datei", "*.zip"), ("Alle Dateien", "*.*")])
+        if not source:
+            return
+        try:
+            manifest = transfer.read_manifest(source)
+        except ValueError as error:
+            messagebox.showerror("Import", str(error), parent=self.root)
+            return
+        password = simpledialog.askstring("Import", "Export-Passwort:", show="*", parent=self.root)
+        if not password:
+            return
+        try:
+            vault = transfer.open_vault(manifest, password)
+        except ValueError as error:
+            messagebox.showerror("Import", str(error), parent=self.root)
+            return
+        if not messagebox.askyesno(
+                "Import", f"Export vom {manifest['created'].replace('T', ' ')} (Version {manifest['version']}) mit "
+                f"{len(manifest['files'])} Konto-Dateien.\n\nEinstellungen und Archiv dieses PCs werden ersetzt. "
+                f"Die bisherigen Dateien bleiben in den Ordnern „vor-Import“ und „vor-Wiederherstellung“ erhalten. "
+                f"{APP_NAME} startet danach neu.\n\nJetzt importieren?", icon="warning", parent=self.root):
+            return
+
+        def finished(result):
+            transfer.schedule(self.data, result[0])
+            self.restart()
+
+        self.run_maintenance("Import", lambda progress, cancel: transfer.stage_import(
+            source, self.data, vault, progress, cancel), finished)
 
     # --- Switching the archive folder -----------------------------------------------------------------------
 

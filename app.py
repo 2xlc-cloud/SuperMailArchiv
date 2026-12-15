@@ -27,6 +27,7 @@ import pushover
 from settings import (INTERVALS, MINIMIZED_ARGUMENT, SPAM_THRESHOLDS, Settings, autostart_command, autostart_entry,
                       migrate_autostart, set_autostart)
 from tray import TrayIcon, signal_running_instance
+import transfer
 import updater
 from web_access import WebAccess, web_self_test
 
@@ -40,6 +41,7 @@ class MailArchive(DatabaseTab):
     def __init__(self, root, data, start_minimized=False):
         self.root = root
         self.data = data
+        self.import_note = transfer.apply_pending(data)  # Settings of an import, before they are read.
         self.settings = Settings(data)
         migrate_autostart()  # Autostart entry from before a renaming.
         self.events = queue.Queue()
