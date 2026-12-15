@@ -4,6 +4,7 @@ import sqlite3
 import ssl
 import tempfile
 import threading
+import time
 import tkinter as tk
 import unittest
 from unittest.mock import patch
@@ -130,6 +131,31 @@ class ViewerTests(unittest.TestCase):
             self.assertTrue(Auth(path, record).check(token))
             Auth(path, record).clear()
             self.assertFalse(Auth(path, record).check(token))
+
+    def test_idle_session_ends(self):
+        record = password_record("geheim-123")
+        auth = Auth(None, record)
+        token = auth.login("10.0.0.2", "geheim-123", True)
+        self.assertTrue(auth.check(token))
+        now = time.time()
+        with patch("web_auth.time.time", return_value=now + 3500):
+            self.assertTrue(auth.check(token))
+            auth.touch(token)  # An action starts the hour again.
+        with patch("web_auth.time.time", return_value=now + 3500 + 3500):
+            self.assertTrue(auth.check(token))
+        with patch("web_auth.time.time", return_value=now + 3500 + 3700):
+            self.assertFalse(auth.check(token))
+            auth.touch(token)  # Too late: an ended session does not come back.
+            self.assertFalse(auth.check(token))
+
+    def test_alive_and_auth(self):
+        self.server.auth.record = password_record("geheim-123")
+        _, cookie, _ = self.send("POST", "/login", {"password": "geheim-123"})
+        session = cookie.split(";")[0]
+        self.assertEqual(self.send("POST", "/alive", {}, session)[0], 200)
+        self.assertEqual(self.send("POST", "/alive", {})[0], 401)
+        status, _, body = self.send("GET", "/auth", cookie=session)
+        self.assertEqual((status, json.loads(body)), (200, {"login": True}))
 
     def test_https(self):
         data = web_cert.create("192.168.7.9")

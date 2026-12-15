@@ -234,7 +234,7 @@ class Request(BaseHTTPRequestHandler):
             return self.reply(403)
         archive = server.archive
         if self.command == "POST":
-            if url.path not in ("/action", "/prefs", "/login", "/logout") or self.headers.get("Content-Type") != "application/json":
+            if url.path not in ("/action", "/prefs", "/login", "/logout", "/alive") or self.headers.get("Content-Type") != "application/json":
                 return self.reply(403)
             if self.headers.get("Origin") != server.url[:-1]:
                 return self.reply(403)
@@ -249,6 +249,9 @@ class Request(BaseHTTPRequestHandler):
                 return self.result({}, self.cookie("", 0))
             if not self.authorized():
                 return self.denied()
+            if url.path == "/alive":
+                server.auth.touch(self.token())
+                return self.result({})
             allowed, boxes = shared_accounts(archive, server.shares)
             if url.path == "/prefs":
                 if not allowed:
@@ -272,6 +275,8 @@ class Request(BaseHTTPRequestHandler):
             return self.denied()
         args = {k: v[0] for k, v in parse_qs(url.query, max_num_fields=10).items()}
         allowed, boxes = shared_accounts(archive, server.shares)
+        if url.path == "/auth":
+            return self.result({"login": bool(server.auth.record)})
         if url.path == "/profile":
             return self.result([dict(key=k, name=a.user, host=a.host,
                                      sender=boxes[k].sender if k in boxes else None) for k, a in allowed.items()])

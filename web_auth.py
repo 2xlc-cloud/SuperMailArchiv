@@ -11,6 +11,7 @@ from pathlib import Path
 ROUNDS = 600_000
 REMEMBERED = 90 * 86400  # "Angemeldet bleiben"
 BRIEF = 12 * 3600
+IDLE = 3600  # Without any action of the user, a session ends after one hour.
 ATTEMPTS, PAUSE = 5, 60
 
 
@@ -36,7 +37,9 @@ class Auth:
         self.sessions = {}
         try:
             stored = json.loads(self.path.read_text(encoding="utf-8")) if self.path else {}
-            self.sessions = {k: (float(v[0]), str(v[1])) for k, v in stored.items()}
+            now = time.time()
+            self.sessions = {k: (float(v[0]), str(v[1]), float(v[2]) if len(v) > 2 else now)
+                             for k, v in stored.items()}
         except (OSError, ValueError, TypeError, IndexError, AttributeError):
             pass
 
@@ -63,7 +66,7 @@ class Auth:
             now = time.time()
             self.sessions = {k: v for k, v in self.sessions.items() if v[0] > now}
             # The password hash ties the session to the password it was opened with.
-            self.sessions[self.key(token)] = (now + (REMEMBERED if remember else BRIEF), record["hash"])
+            self.sessions[self.key(token)] = (now + (REMEMBERED if remember else BRIEF), record["hash"], now)
             self.save()
             return token
 
@@ -73,8 +76,19 @@ class Auth:
 
     def check(self, token):
         with self.lock:
-            expires, password = self.sessions.get(self.key(token), (0, ""))
-            return bool(self.record) and password == self.record["hash"] and expires > time.time()
+            expires, password, last = self.sessions.get(self.key(token), (0, "", 0))
+            now = time.time()
+            return (bool(self.record) and password == self.record["hash"] and expires > now
+                    and now - last < IDLE)
+
+    def touch(self, token):
+        """The user did something: the idle time starts again. Background refreshes do not count."""
+        with self.lock:
+            entry = self.sessions.get(self.key(token))
+            now = time.time()
+            if entry and now - entry[2] < IDLE:
+                self.sessions[self.key(token)] = (entry[0], entry[1], now)
+                self.save()
 
     def logout(self, token):
         with self.lock:

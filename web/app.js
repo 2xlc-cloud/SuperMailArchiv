@@ -53,7 +53,7 @@ function button(label,action,cls) {
   return n;
 }
 async function request(path,params={},binary=false) {
-  const post = ["/action","/login","/logout"].includes(path) || path === "/prefs" && Object.keys(params).length > 0;
+  const post = ["/action","/login","/logout","/alive"].includes(path) || path === "/prefs" && Object.keys(params).length > 0;
   const headers = {};
   if (post) headers["Content-Type"] = "application/json";
   const response = await fetch(post ? path : path + "?" + new URLSearchParams(params), {
@@ -1208,12 +1208,22 @@ $("#logout").onclick = async ()=>{
   try { await request("/logout",{end:true}); location.reload(); }
   catch (error) { toast(error.message); }
 };
+// The server ends the session after an hour without action: it hears of actions here, at most once a minute.
+let acted = false, signedIn = false;
+for (const type of ["pointerdown","keydown","wheel","touchstart"]) addEventListener(type,()=>{ acted = true; },{capture:true,passive:true});
+setInterval(()=>{
+  if (!acted || !signedIn || main.hidden) return;
+  acted = false;
+  request("/alive",{end:true}).catch(()=>{});
+},60000);
 async function start() {
   $("#retry").hidden = true;
   try {
     profiles = await request("/profile");
     if (!profiles.length) throw Error("Keine Postfächer freigegeben.");
     await syncSettings();
+    signedIn = (await request("/auth")).login;
+    $("#logout").hidden = !signedIn;
     $("#startup").hidden = true; main.hidden = false;
     const first = profiles.find(a=>a.sender);
     switchMode(first ? "live:"+first.key : "");
