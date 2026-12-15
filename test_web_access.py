@@ -148,6 +148,22 @@ class ViewerTests(unittest.TestCase):
             auth.touch(token)  # Too late: an ended session does not come back.
             self.assertFalse(auth.check(token))
 
+    def test_idle_time_is_chosen_in_webmailer(self):
+        self.assertEqual(self.server.idle_seconds(), 3600)
+        self.server.preferences.update({"idle": "15"})
+        self.assertEqual(self.server.idle_seconds(), 900)
+        self.server.preferences.update({"idle": "7"})  # Not one of the choices: back to one hour.
+        self.assertEqual(self.server.idle_seconds(), 3600)
+        self.server.preferences.update({"idle": "480"})
+        auth = self.server.auth
+        auth.record = password_record("geheim-123")
+        token = auth.login("10.0.0.2", "geheim-123", False)
+        with patch("web_auth.time.time", return_value=time.time() + 7 * 3600):
+            self.assertTrue(auth.check(token))
+        self.server.preferences.update({"idle": "5"})
+        with patch("web_auth.time.time", return_value=time.time() + 600):
+            self.assertFalse(auth.check(token))
+
     def test_alive_and_auth(self):
         self.server.auth.record = password_record("geheim-123")
         _, cookie, _ = self.send("POST", "/login", {"password": "geheim-123"})

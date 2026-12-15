@@ -25,8 +25,8 @@ from archive import attachments_from, display_text, safe_parse_mail, spam_info
 from webmail import Mailbox, MailError, list_page, spam_note
 from settings import Settings
 from program_icon import png_logo
-from web_prefs import Preferences
-from web_auth import Auth, Locked, password_record, REMEMBERED
+from web_prefs import Preferences, IDLE_MINUTES
+from web_auth import Auth, Locked, password_record, REMEMBERED, IDLE
 import web_cert
 from protection import seal, unseal
 
@@ -100,6 +100,7 @@ class Viewer(ThreadingHTTPServer):
         self.preferences = Preferences(preferences)
         self.data_folder = Path(preferences).parent if preferences else None
         self.auth = auth or Auth()
+        self.auth.idle = self.idle_seconds
         # Only this PC itself may use the webmailer without a password.
         self.protected = not ipaddress.ip_address(host).is_loopback
         self.tls = tls
@@ -108,6 +109,14 @@ class Viewer(ThreadingHTTPServer):
         scheme, standard = ("https", 443) if tls else ("http", 80)
         self.authority = host if self.server_port == standard else "%s:%d" % self.server_address
         self.url = scheme + "://" + self.authority + "/"
+
+    def idle_seconds(self):
+        """Time without action after which a session ends; set in the webmailer, one hour by default."""
+        try:
+            minutes = int(self.preferences.read().get("idle", ""))
+        except ValueError:
+            return IDLE
+        return minutes * 60 if minutes in IDLE_MINUTES else IDLE
 
     def spam_threshold(self):
         """The limit chosen in the desktop app; read each time, so a change there applies at once."""

@@ -1223,7 +1223,7 @@ async function start() {
     if (!profiles.length) throw Error("Keine Postfächer freigegeben.");
     await syncSettings();
     signedIn = (await request("/auth")).login;
-    $("#logout").hidden = !signedIn;
+    $("#logout").hidden = $("#idleBox").hidden = !signedIn;
     $("#startup").hidden = true; main.hidden = false;
     const first = profiles.find(a=>a.sender);
     switchMode(first ? "live:"+first.key : "");
@@ -1262,6 +1262,7 @@ $("#full").onclick = async ()=>{
 };
 const checkboxes = ["auto","showHtml","remoteImages"];
 for (const id of checkboxes) $("#"+id).onchange = e=>remember(id,e.target.checked);
+$("#idle").onchange = e=>remember("idle",e.target.value);
 
 // Name, background, message, sidebar, selection, header, profile, accent, light mode
 const themes = [
@@ -1351,7 +1352,7 @@ async function flush() {
 // Settings this browser already had are taken over once, if the PC has none for them.
 function localSettings() {
   const defaults = {theme:"Petrol",font:"Segoe UI",size:"15",layout:"right",sidebar:"20",split:"38",
-    controls:"normal",compact:"false",multi:"false"};
+    controls:"normal",compact:"false",multi:"false",idle:"60"};
   for (const id of checkboxes) defaults[id] = String($("#"+id).defaultChecked);
   const found = {};
   try {
@@ -1550,6 +1551,9 @@ function applySettings() {
     const saved = preference(id), input = $("#"+id);
     input.checked = saved === null ? input.defaultChecked : saved === "true";
   }
+  const idle = $("#idle");
+  idle.value = preference("idle") || "60";
+  if (idle.selectedIndex < 0) idle.value = "60";
   showAvatar(avatarOwner);
   applying = false;
 }

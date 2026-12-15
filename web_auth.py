@@ -35,6 +35,7 @@ class Auth:
         self.lock = threading.Lock()
         self.failures = {}
         self.sessions = {}
+        self.idle = lambda: IDLE  # Seconds; the webmailer replaces it by the chosen time.
         try:
             stored = json.loads(self.path.read_text(encoding="utf-8")) if self.path else {}
             now = time.time()
@@ -79,14 +80,14 @@ class Auth:
             expires, password, last = self.sessions.get(self.key(token), (0, "", 0))
             now = time.time()
             return (bool(self.record) and password == self.record["hash"] and expires > now
-                    and now - last < IDLE)
+                    and now - last < self.idle())
 
     def touch(self, token):
         """The user did something: the idle time starts again. Background refreshes do not count."""
         with self.lock:
             entry = self.sessions.get(self.key(token))
             now = time.time()
-            if entry and now - entry[2] < IDLE:
+            if entry and now - entry[2] < self.idle():
                 self.sessions[self.key(token)] = (entry[0], entry[1], now)
                 self.save()
 

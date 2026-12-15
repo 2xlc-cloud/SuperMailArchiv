@@ -171,6 +171,18 @@
   <label><input id="showHtml" type="checkbox" checked> HTML standardmäßig anzeigen</label>
   <label><input id="remoteImages" type="checkbox" checked aria-describedby="trackingHint"> Externe Bilder automatisch laden</label>
   <small id="trackingHint">Über Bilder können Absender erkennen, wann du eine Mail öffnest.</small>
+  <div id="idleBox" hidden>
+    <label for="idle">Automatisch abmelden nach</label>
+    <select id="idle">
+      <option value="5">5 Minuten ohne Bedienung</option>
+      <option value="15">15 Minuten</option>
+      <option value="30">30 Minuten</option>
+      <option value="60">1 Stunde</option>
+      <option value="120">2 Stunden</option>
+      <option value="240">4 Stunden</option>
+      <option value="480">8 Stunden</option>
+    </select>
+  </div>
   </div>
   </div>
 </dialog>

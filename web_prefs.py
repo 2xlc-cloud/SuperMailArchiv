@@ -6,7 +6,8 @@ import threading
 from pathlib import Path
 
 KEYS = {"theme", "font", "size", "layout", "sidebar", "split", "controls", "compact", "multi",
-        "auto", "showHtml", "remoteImages"}
+        "auto", "showHtml", "remoteImages", "idle"}
+IDLE_MINUTES = (5, 15, 30, 60, 120, 240, 480)
 AVATAR = "data:image/png;base64,"
 
 
