@@ -43,6 +43,7 @@ class MailArchive(DatabaseTab):
     def __init__(self, root, data, start_minimized=False):
         self.root = root
         self.data = data
+        self.service_check = 0
         self.import_note = transfer.apply_pending(data)  # Settings of an import, before they are read.
         self.settings = Settings(data)
         if self.settings["design_version"] < 1:  # 1.50.0: the design and font of SuperNSync, once.
@@ -1977,6 +1978,9 @@ class MailArchive(DatabaseTab):
                         self.show_account_folders()
                 continue
             self.finish_sync(*value)
+        if time.time() >= self.service_check:
+            self.service_check = time.time() + 60
+            self.web.yield_to_service()
         if self.settings["interval"] and not self.busy and not self.maintenance_running and \
                 not self.list_preparing and \
                 time.time() >= self.next_auto:

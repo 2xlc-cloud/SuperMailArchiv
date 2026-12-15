@@ -163,17 +163,24 @@ def run(data, minutes, web, stop, log=None):
     data = Path(data)
     log = log or Log(data)
     log(f"{APP_NAME} {VERSION_TEXT}: Dienst gestartet (Abruf alle {minutes} Minuten, Webzugriff {'an' if web else 'aus'}).")
-    server = None
-    if web:
-        try:
-            import web_access
-            server = web_access.serve_configured(data, ArchiveSet(archive_folder(data)))
-            log("Webzugriff gestartet: " + server.url if server else "Webzugriff ist im Programm nicht eingeschaltet.")
-        except Exception as error:
-            log(f"Webzugriff konnte nicht gestartet werden: {error}")
+    server, web_due, web_note = None, 0, None
     due = time.monotonic() + FIRST_RUN
     try:
         while not stop.wait(2):
+            if web and server is None and time.monotonic() >= web_due:
+                # Tried again every half minute: the port may be held by the program for now (it lets go of it
+                # as soon as it sees the service), or the webmailer may be switched on in the program later.
+                web_due = time.monotonic() + 30
+                try:
+                    import web_access
+                    server = web_access.serve_configured(data, ArchiveSet(archive_folder(data)))
+                    note = ("Webzugriff gestartet: " + server.url) if server else \
+                        "Webzugriff ist im Programm nicht eingeschaltet (Postfächer wählen und Start drücken)."
+                except Exception as error:
+                    note = f"Webzugriff konnte nicht gestartet werden: {error}"
+                if note != web_note:
+                    log(note)
+                    web_note = note
             if time.monotonic() < due:
                 continue
             due = time.monotonic() + minutes * 60

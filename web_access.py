@@ -535,6 +535,12 @@ class WebAccess:
             except (ValueError, OSError) as exc:
                 messagebox.showwarning("Webzugriff", f"Automatischer Start fehlgeschlagen.\n{exc}", parent=self.root)
 
+    def yield_to_service(self):
+        """The Windows service serves the webmailer: let go of the port, the service takes it over."""
+        if self.server and self.running and served_by_service():
+            self.stop()
+            self.caption.set("Webzugriff im Dienst")
+
     def stop(self):
         # Application shutdown preserves the last explicit Start/Stop selection.
         if self.server:
